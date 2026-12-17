@@ -16,3 +16,9 @@ DIAGONALS (user: "uneven, or slowed down, blurry"). Measured, Harpy Forest, one 
        The game's own movement, not a fault of the port. The scroll registers keep the 1.375, so the in-between pictures (Phases 3 and 4) can use it.
        To watch then: Pike himself is a sprite and has only whole pixels.
 TO DO later, from the log: mosaic (MZCTL 0008, 1108), asked for in the menu at VBlank ~14527 (Magic page), is not done; RBG1 in the WD logo; CCCTL 0403 in the prologue.
+Step 4: private repository github.com/gabbycat4/AlbertOdysseyRecomp (made with gh repo create --private).
+Step 5: THE WORLD MAP FLICKER (saturnkit/runtime/vdp1.cpp, FBCR). Trace: the game asks for an erase (2) at every VBlank-IN and for a swap (3) at every second
+       VBlank-OUT, 2 ms later. Both were remembered, so the frame that had just come up was erased. Now one request, the last write wins.
+       Old against new, same pad: world map every second picture was without Pike, towns and forest, now all have them (48 of 96 differ, always the even field);
+       the title the same (32 of 81); a whole battle: no difference; the user's recording of 4 min 21 s: 250 of 251 pictures the same, the other one is the title.
+       World map without walking there (scratch builds only): build/survey-Dec16/scratch-poke.patch. NOT YET SEEN IN THE WINDOW.

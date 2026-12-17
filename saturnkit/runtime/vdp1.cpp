@@ -706,8 +706,10 @@ static void reg_write(uint32_t off, uint16_t v) {
     g_reg[r] = v;
     switch (r) {
     case FBCR:
-        if ((v & 3) == 3) g_change_pending = true;
-        if ((v & 3) == 2) g_erase_pending = true;
+        // one request, taken as the VBlank ends: the last write wins (a game that asks for an erase at
+        // every VBlank-IN and a change at every second VBlank-OUT must not get both: the erase would
+        // clear the frame that has just come up)
+        if (v & 2) { g_change_pending = v & 1; g_erase_pending = !(v & 1); }
         break;
     case PTMR:
         if ((v & 3) == 1) draw();
