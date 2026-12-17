@@ -79,7 +79,13 @@ bool host_open() {
     HOST_GL_FUNCS(HOST_GL_LOAD)
 #undef HOST_GL_LOAD
     if (!ok) return false;
-    SDL_GL_SetSwapInterval(1);
+    bool vsync = SDL_GL_SetSwapInterval(1);
+    int interval = 0;
+    SDL_GL_GetSwapInterval(&interval);
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_win));
+    const char* driver = SDL_GetCurrentVideoDriver();
+    sat_note("window: %s, display %.2f Hz, vsync %s (interval %d)", driver ? driver : "?",
+             mode ? mode->refresh_rate : 0.0f, vsync ? "on" : "REFUSED", interval);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glCreateFramebuffers(1, &g_fbo);
     g_base = Clock::now();
@@ -114,7 +120,26 @@ void host_audio_push(const int16_t* lr, int frames) {
     SDL_PutAudioStreamData(g_audio, lr, frames * 4);
 }
 
+// how evenly the pictures reached the window: the time from one swap to the next, 16.7 ms if all is well
+static uint64_t g_shown, g_uneven, g_late;
+static double g_longest_ms;
+static Clock::time_point g_last_swap;
+
+static void count_picture() {
+    Clock::time_point t = Clock::now();
+    if (g_shown++) {
+        double ms = std::chrono::duration<double, std::milli>(t - g_last_swap).count();
+        if (ms < 14.6 || ms > 18.8) ++g_uneven;         // more than 2 ms off
+        if (ms > 25.0) ++g_late;
+        g_longest_ms = std::max(g_longest_ms, ms);
+    }
+    g_last_swap = t;
+}
+
 void host_audio_report() {
+    if (g_win) std::fprintf(stderr, "  pictures: %llu shown, %llu more than 2 ms uneven, %llu late (over 25 ms), longest %.1f ms; %s\n",
+                            (unsigned long long)g_shown, (unsigned long long)g_uneven, (unsigned long long)g_late, g_longest_ms,
+                            SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN ? "fullscreen at the end" : "in a window at the end");
     if (g_audio) std::fprintf(stderr, "  audio stream: %d times empty, %d chunks dropped\n", g_underruns, g_dropped);
 }
 
@@ -218,6 +243,7 @@ void host_present(const Frame& f) {
     int dx = (ww - sw) / 2, dy = (wh - ph) / 2;
     glBlitNamedFramebuffer(g_fbo, 0, 0, 0, f.w, f.h, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     SDL_GL_SwapWindow(g_win);
+    count_picture();
     events();
 }
 

@@ -21,4 +21,27 @@ Step 5: THE WORLD MAP FLICKER (saturnkit/runtime/vdp1.cpp, FBCR). Trace: the gam
        VBlank-OUT, 2 ms later. Both were remembered, so the frame that had just come up was erased. Now one request, the last write wins.
        Old against new, same pad: world map every second picture was without Pike, towns and forest, now all have them (48 of 96 differ, always the even field);
        the title the same (32 of 81); a whole battle: no difference; the user's recording of 4 min 21 s: 250 of 251 pictures the same, the other one is the title.
-       World map without walking there (scratch builds only): build/survey-Dec16/scratch-poke.patch. NOT YET SEEN IN THE WINDOW.
+       World map without walking there (scratch builds only): build/survey-Dec16/scratch-poke.patch.
+Step 5 RESULT (window2, user, 45 min, played to the town of Gigarl): "played pretty well". 70 overlay calls, 2720 s, sound 1 time empty, 0 dropped; saved in slot 3.
+       PHASE 0 DONE. The recording replays here exactly (checked to 1000 s: every overlay at the same millisecond).
+PHASE 1
+WORLD MAP, "cannot save in the menu": the System Menu row is CURSOR: RESET / SAVE = whether the menu cursor remembers its place (A switches it, seen in the
+       replay). It is not saving the game; the menu offers only LOAD SAVED GAME. The two saves looked at were made by walking up to something and pressing A.
+       Not compared with Beetle.
+WORLD MAP, "minor tearing": the picture moves every second field (30), but the window is given all 60 pictures (each one twice), so the display is not asked for
+       less than 60. Every map picture is whole: the small differences inside a pair (500-2000 pixels) are the river's water animation, which runs at its own pace.
+       So a tear would be made after the picture leaves the game (window / display), or what she sees is the 30 steps (each shown twice = a double edge while the
+       eyes follow). Measure: the log now has a "window:" line at the start and a "pictures:" line at the end (host.cpp).
+       Also: while the map fades in after a battle, the top 2 lines are one fade step behind on every first field.
+       ANSWER (user's phone video + window.log / full.log, Wayland, 239.76 Hz, vsync on): no broken line found in the frames looked at, and she sees it walking UP and
+       DOWN, while a real tear shows most walking sideways. Two causes of uneven motion measured:
+       1. The game: the map moves 2, 1, 2, 1, 2, 2, 1 ... whole map pixels every second field, up/down and left/right alike (1.6 on average); near the bottom of the
+          picture one map pixel is almost 3 screen pixels. For Phases 3 and 4.
+       2. Ours: 23 % of the pictures (2480 of 10692) were shown more than 2 ms off, 137 over 25 ms, longest 32.4 ms. The runtime showed a picture as soon as it was drawn and
+          waited for the clock AFTER that, so the drawing time (3-7 ms, different each field) moved every picture.
+Step 6: saturnkit/runtime/video.cpp: wait for the clock right before showing. Recording 1 replayed: pictures the same (1 of 251 differs: the time of day on the save screen).
+       CHECK in the log: "more than 2 ms uneven" (was 18-23 %).
+Step 6 RESULT (pace.log, user, fullscreen, 3 min 17 s): uneven pictures 13 of 11802 = 0.1 % (23 % before), late 1 (137 before), longest 25.3 ms, sound 0 times empty.
+       User: hard to tell better or worse, she sees the motion blur too well: what is left is the game's 30 steps a second (60 in towns) on a 240 Hz monitor.
+LATE SAVES (BKRAMSV.7z: a 64 KB dump with every byte doubled up with FF; taking every second byte gives the .bkr that bkr_to_backup.py reads): GADEL and FARGASTA4F,
+       each tried without a window: both load and run. Converted file: build/latetest/backup.bin (slots 1 and 2), kept apart from saves/.
