@@ -40,6 +40,7 @@ int vdp2_lines();                                    // 224, 240 or 256 (TVMD VR
 
 // ---- the host (host.cpp) ------------------------------------------------------------------
 bool host_open();                                    // the window (unless headless); false if it failed
+void host_prepare(const Frame& f);                   // the same field on the graphics card, if it can be (gpu.cpp)
 void host_present(const Frame& f);                   // show it, take the events
 void host_pace(uint64_t now);                        // wait until the host's clock has caught up
 bool host_wants_frame();                             // a window to show it in

@@ -14,6 +14,7 @@
 //   keyboard  arrows, Enter START, Z X C = A B C, A S D = X Y Z, Q W = L R
 //   gamepad   d-pad or left stick, Start, south A, east B, right shoulder C,
 //             west X, north Y, left shoulder Z, triggers L and R
+// F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
 // F12 saves the picture (out/shot-VBLANK.png); F11 or Alt+Enter switches
 // fullscreen. Closing the window ends the run.
 //
@@ -25,6 +26,7 @@
 #include "saturn.h"
 #include "sound.h"
 #include "video.h"
+#include "vdp2_gpu.h"
 #include <SDL3/SDL.h>
 #include <GL/glcorearb.h>
 #include <algorithm>
@@ -49,7 +51,9 @@ HOST_GL_FUNCS(HOST_GL_DEFINE)
 
 static SDL_Window* g_win;
 static SDL_Gamepad* g_pad;
-static GLuint g_tex, g_fbo;
+static GLuint g_tex, g_fbo, g_gpu_fbo;
+static bool g_gpu_shown;                        // this field's picture is the graphics card's
+static int g_gpu_scale;
 static int g_tex_w, g_tex_h;
 static uint16_t g_buttons;
 static const Frame* g_last;
@@ -88,6 +92,8 @@ bool host_open() {
              mode ? mode->refresh_rate : 0.0f, vsync ? "on" : "REFUSED", interval);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glCreateFramebuffers(1, &g_fbo);
+    glCreateFramebuffers(1, &g_gpu_fbo);
+    gpu_open([](const char* n) { return reinterpret_cast<void*>(SDL_GL_GetProcAddress(n)); });
     g_base = Clock::now();
     g_paced = !g_cfg.realtime;
     return true;
@@ -137,6 +143,7 @@ static void count_picture() {
 }
 
 void host_audio_report() {
+    if (g_win) gpu_report();
     if (g_win) std::fprintf(stderr, "  pictures: %llu shown, %llu more than 2 ms uneven, %llu late (over 25 ms), longest %.1f ms; %s\n",
                             (unsigned long long)g_shown, (unsigned long long)g_uneven, (unsigned long long)g_late, g_longest_ms,
                             SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN ? "fullscreen at the end" : "in a window at the end");
@@ -209,12 +216,29 @@ static void events() {
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             if (e.key.scancode == SDL_SCANCODE_F12) save_shot();
+            if (e.key.scancode == SDL_SCANCODE_F9) {
+                g_gpu_on = !g_gpu_on;
+                sat_note("graphics card picture %s", g_gpu_on ? "ON" : "off");
+            }
             if (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 SDL_SetWindowFullscreen(g_win, !(SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN));
             break;
         }
     }
     read_pad();
+}
+
+// before the wait for the clock: the picture on the graphics card, at the first whole size that fills the window
+void host_prepare(const Frame& f) {
+    g_gpu_shown = false;
+    if (!g_win || !f.w || !f.h) return;
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
+    int sh = std::min(wh, ww * 3 / 4), sw = sh * 4 / 3;
+    g_gpu_scale = std::clamp(std::max((sh + f.h - 1) / f.h, (sw + f.w - 1) / f.w), 1, 8);
+    if (!gpu_compose(f, g_gpu_scale)) return;
+    glNamedFramebufferTexture(g_gpu_fbo, GL_COLOR_ATTACHMENT0, gpu_texture(), 0);
+    g_gpu_shown = true;
 }
 
 void host_present(const Frame& f) {
@@ -241,7 +265,10 @@ void host_present(const Frame& f) {
     int tv_lines = bios_pal() ? std::max(256, f.h) : f.h;
     int ph = sh * f.h / tv_lines;
     int dx = (ww - sw) / 2, dy = (wh - ph) / 2;
-    glBlitNamedFramebuffer(g_fbo, 0, 0, 0, f.w, f.h, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    if (g_gpu_shown)
+        glBlitNamedFramebuffer(g_gpu_fbo, 0, 0, 0, f.w * g_gpu_scale, f.h * g_gpu_scale, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    else
+        glBlitNamedFramebuffer(g_fbo, 0, 0, 0, f.w, f.h, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     SDL_GL_SwapWindow(g_win);
     count_picture();
     events();

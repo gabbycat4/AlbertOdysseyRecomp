@@ -1,7 +1,7 @@
 // The Phase 3 experiment ("WAY 1" of the plan): can the graphics card compose the whole Saturn picture from
 // the Saturn's own memory, and how long does it take?
 //
-//     vdp2_bench SHADER CAPTURE... [--png DIR]
+//     vdp2_bench CAPTURE... [--png DIR]
 //
 // Every CAPTURE is what vdp2_compose read for one field (build/gpu/caps). For each one: vdp2_compose (the
 // processor, the picture the game shows today) against the shader at 1x, pixel for pixel; then the shader's
@@ -9,6 +9,7 @@
 // heaviest capture at a steady 240 pictures a second, with everything a real picture needs: the set-up on
 // the processor, the memory sent to the card, the shader. No window: EGL without a surface.
 #include "../../saturnkit/runtime/vdp2.cpp"
+#include "../../saturnkit/runtime/vdp2_comp.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glcorearb.h>
@@ -44,140 +45,7 @@ static bool load(const char* path) {
     return ok;
 }
 
-// ---- the buffers, as vdp2.comp declares them --------------------------------------------------
-struct GChr {
-    int on, opaque, bitmap, cell2x2, word1, cnsm, colors, supp, plane_w, plane_h;
-    int page_bytes, bm_w, bm_h, bm_addr, bm_pal, caos, prio, ratio, cc, offs, offs_b, bm_spr, bm_scc, lined;
-    int plane[16];
-};
-struct GRot { int kx, ky, dkax, coef, coef1w, coef_mode, over, over_pn; };
-struct GSetup {
-    GChr chr[6];
-    GRot rot[2];
-    int rbg_on, rmode, crkte, perdot, bank[4], rprio, rratio, rcc, roffs, roffs_b;
-    int wctl[6], back_offs, back_offs_b, add, sfprmd, sfccmd, sfsel, sfcode;
-    int oa[3], ob[3];
-    int sp_type, sp_mixed, sp_ccmode, sp_ccnum, sp_ccen, sp_offs, sp_offs_b, sp_caos;
-    int sp_prs, sp_prm, sp_ccs, sp_ccm, sp_dcm, sp_prio[8], sp_ratio[8];
-};
-struct GLineN { int bx, by, dx, pad; };
-struct GLineR { int xsp, ysp, xp, yp, ldx, ldy; uint32_t ka, coef; };
-struct GLine { int setup, y; uint32_t back; int w0a, w0b, w1a, w1b, pad; GLineN n[4]; GLineR r[2]; };
-
-static GChr chr_of(const Nbg& s, const uint32_t* planes, int count) {
-    GChr c{};
-    c.on = s.on; c.opaque = s.opaque; c.bitmap = s.bitmap; c.cell2x2 = s.cell2x2; c.word1 = s.word1; c.cnsm = s.cnsm;
-    c.colors = s.colors; c.supp = s.supp; c.plane_w = s.plane_w; c.plane_h = s.plane_h; c.page_bytes = (int)s.page_bytes;
-    c.bm_w = s.bm_w; c.bm_h = s.bm_h; c.bm_addr = (int)s.bm_addr; c.bm_pal = s.bm_pal; c.caos = (int)s.caos;
-    c.prio = s.prio; c.ratio = s.ratio; c.cc = s.cc; c.offs = s.offset; c.offs_b = s.offset_b;
-    c.bm_spr = s.bm_spr; c.bm_scc = s.bm_scc; c.lined = s.line;
-    for (int i = 0; i < count; ++i) c.plane[i] = (int)planes[i];
-    return c;
-}
-
-static std::vector<GSetup> g_setups;
-static std::vector<GLine> g_lines;
-static uint32_t g_cram_up[2048 + 1024];
-static int g_w, g_h;
-
-static void one_setup(const Nbg* nbg, const Rbg& r) {
-    GSetup g{};
-    for (int n = 0; n < 4; ++n) g.chr[n] = chr_of(nbg[n], nbg[n].plane, 4);
-    for (int i = 0; i < 2; ++i) {
-        const RotParam& p = r.par[i];
-        g.chr[4 + i] = chr_of(p.chr, p.plane, 16);
-        g.rot[i] = {p.kx, p.ky, p.dkax, p.coef, p.coef1w, p.coef_mode, p.over, p.over_pn};
-    }
-    g.rbg_on = r.on; g.rmode = r.mode; g.crkte = r.crkte; g.perdot = r.perdot;
-    for (int b = 0; b < 4; ++b) g.bank[b] = r.bank_coef[b];
-    g.rprio = r.prio; g.rratio = r.ratio; g.rcc = r.cc; g.roffs = r.offset; g.roffs_b = r.offset_b;
-    for (int i = 0; i < 6; ++i) g.wctl[i] = wctl_of(i) & 0x8F;
-    g.back_offs = reg(0x110) >> 5 & 1; g.back_offs_b = reg(0x112) >> 5 & 1;
-    g.add = reg(0xEC) >> 8 & 1;
-    g.sfprmd = reg(0xEA); g.sfccmd = reg(0xEE); g.sfsel = reg(0x24); g.sfcode = reg(0x26);
-    for (int i = 0; i < 3; ++i) {
-        g.oa[i] = sext(reg(0x114 + i * 2) & 0x1FF, 9);
-        g.ob[i] = sext(reg(0x11A + i * 2) & 0x1FF, 9);
-    }
-    uint16_t spctl = reg(0xE0);
-    const SpriteType& t = kTypes[spctl & 0xF];
-    g.sp_type = spctl & 0xF; g.sp_mixed = spctl >> 5 & 1; g.sp_ccmode = spctl >> 12 & 3; g.sp_ccnum = spctl >> 8 & 7;
-    g.sp_ccen = reg(0xEC) >> 6 & 1; g.sp_offs = reg(0x110) >> 6 & 1; g.sp_offs_b = reg(0x112) >> 6 & 1;
-    g.sp_caos = (reg(0xE6) >> 4 & 7) << 8;
-    g.sp_prs = t.pr_shift; g.sp_prm = t.pr_mask; g.sp_ccs = t.cc_shift; g.sp_ccm = t.cc_mask; g.sp_dcm = t.dc_mask;
-    for (int i = 0; i < 8; ++i) {
-        g.sp_prio[i] = reg(0xF0 + (i / 2) * 2) >> ((i & 1) * 8) & 7;
-        g.sp_ratio[i] = reg(0x100 + (i / 2) * 2) >> ((i & 1) * 8) & 0x1F;
-    }
-    g_setups.push_back(g);
-}
-
-// vdp2_compose's set-up half, for a picture scale times as large; fine: the lines in between get their own
-// line scroll and rotation, part of the way to the next line's
-static void build(int scale, bool fine) {
-    g_w = (reg(0x00) & 7) == 1 ? 352 : 320;
-    g_h = vdp2_lines();
-    g_setups.clear();
-    g_lines.assign((size_t)g_h * scale, GLine{});
-    static Nbg nbg[4];
-    static Rbg rbg;
-    auto setup = [&] { for (int n = 0; n < 4; ++n) setup_nbg(n, nbg[n]); setup_rbg(rbg); setup_windows(); one_setup(nbg, rbg); };
-    for (uint32_t i = 0; i < 2048; ++i) { bool m; uint32_t c = cram(i, &m); g_cram_up[i] = c | (m ? 0x80000000u : 0); }
-    std::memcpy(g_cram_up + 2048, g_vdp2_cram, sizeof g_vdp2_cram);
-    setup();
-    uint8_t end_regs[0x200], cur[0x200];
-    size_t next = 0;
-    if (!g_rw.empty()) {
-        std::memcpy(end_regs, g_vdp2_regs, sizeof end_regs);
-        std::memcpy(cur, g_vdp2_regs, sizeof cur);
-        for (const RasterWrite& w : g_rw)
-            for (int b = 0; b < w.size; ++b) cur[(w.off + b) & 0x1FF] = g_start[(w.off + b) & 0x1FF];
-    }
-    for (int y = 0; y < g_h; ++y) {
-        if (!g_rw.empty()) {
-            bool changed = y == 0;
-            for (; next < g_rw.size() && g_rw[next].line <= y; ++next, changed = true)
-                for (int b = 0; b < g_rw[next].size; ++b)
-                    cur[(g_rw[next].off + b) & 0x1FF] = (uint8_t)(g_rw[next].value >> (8 * (g_rw[next].size - 1 - b)));
-            if (changed) { std::memcpy(g_vdp2_regs, cur, sizeof cur); setup(); }
-        }
-        uint32_t bk = ((uint32_t)(reg(0xAC) & 7) << 16 | reg(0xAE)) * 2;
-        GLine l{};
-        l.setup = (int)g_setups.size() - 1;
-        l.y = y;
-        l.back = rgb555(vw(bk + (reg(0xAC) & 0x8000 ? (uint32_t)y * 2 : 0)));
-        int sh = (reg(0x00) & 6) ? 0 : 1, e[2][2];
-        for (int i = 0; i < 2; ++i) {
-            const Window& w = g_win[i];
-            e[i][0] = w.x0; e[i][1] = w.x1;
-            if (w.lines) { e[i][0] = (vw(w.table + (uint32_t)y * 4) & 0x3FF) >> sh; e[i][1] = (vw(w.table + (uint32_t)y * 4 + 2) & 0x3FF) >> sh; }
-            if (y < w.y0 || y > w.y1) { e[i][0] = 1; e[i][1] = 0; }
-        }
-        l.w0a = e[0][0]; l.w0b = e[0][1]; l.w1a = e[1][0]; l.w1b = e[1][1];
-        for (int k = 0; k < scale; ++k) {
-            GLine m = l;
-            for (int n = 0; n < 4; ++n) {
-                const Nbg& s = nbg[n];
-                if (!s.line) { m.n[n] = {s.sx, s.sy + y * s.dy, s.dx, 0}; continue; }
-                auto mix = [&](const int32_t* t) {
-                    int d = fine && y + 1 < g_h ? t[y + 1] - t[y] : 0;
-                    return t[y] + (std::abs(d) < 64 * 256 ? d * k / scale : 0);
-                };
-                m.n[n] = {mix(s.lx), mix(s.ly), mix(s.ldx), 0};
-            }
-            for (int i = 0; rbg.on && i < 2; ++i) {
-                RotParam& p = rbg.par[i];
-                int64_t Y = fine ? (int64_t)y * scale + k : (int64_t)y * scale;
-                int64_t x0 = p.xst + p.dxst * Y / scale - p.px * 1024, y0 = p.yst + p.dyst * Y / scale - p.py * 1024, z0 = p.zst - p.pz * 1024;
-                if (k == 0 && i == 0) rbg_line(rbg, y);
-                m.r[i] = {(int32_t)((p.m[0] * x0 + p.m[1] * y0 + p.m[2] * z0) >> 10), (int32_t)((p.m[3] * x0 + p.m[4] * y0 + p.m[5] * z0) >> 10),
-                          p.xp, p.yp, p.ldx, p.ldy, p.ka, p.line_coef};
-            }
-            g_lines[(size_t)y * scale + k] = m;
-        }
-    }
-    if (!g_rw.empty()) std::memcpy(g_vdp2_regs, end_regs, sizeof end_regs);
-}
+static GField g_f;
 
 // ---- OpenGL without a window ------------------------------------------------------------------
 #define GLF(X) X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLCREATESHADERPROC, glCreateShader) X(PFNGLSHADERSOURCEPROC, glShaderSource) \
@@ -200,14 +68,14 @@ static GLuint g_buf[5], g_q;
 
 static void upload() {
     glNamedBufferData(g_buf[0], sizeof g_vdp2_vram, g_vdp2_vram, GL_STREAM_DRAW);
-    glNamedBufferData(g_buf[1], sizeof g_cram_up, g_cram_up, GL_STREAM_DRAW);
+    glNamedBufferData(g_buf[1], sizeof g_f.cram, g_f.cram, GL_STREAM_DRAW);
     glNamedBufferData(g_buf[2], sizeof g_fb, g_fb, GL_STREAM_DRAW);
-    glNamedBufferData(g_buf[3], (GLsizeiptr)(g_setups.size() * sizeof(GSetup)), g_setups.data(), GL_STREAM_DRAW);
-    glNamedBufferData(g_buf[4], (GLsizeiptr)(g_lines.size() * sizeof(GLine)), g_lines.data(), GL_STREAM_DRAW);
+    glNamedBufferData(g_buf[3], (GLsizeiptr)(g_f.setups.size() * sizeof(GSetup)), g_f.setups.data(), GL_STREAM_DRAW);
+    glNamedBufferData(g_buf[4], (GLsizeiptr)(g_f.lines.size() * sizeof(GLine)), g_f.lines.data(), GL_STREAM_DRAW);
 }
 static void dispatch(int scale, bool fine) {
-    glUniform1i(0, g_w); glUniform1i(1, g_h); glUniform1i(2, scale); glUniform1i(3, fine);
-    glDispatchCompute((GLuint)(g_w * scale + 7) / 8, (GLuint)(g_h * scale + 7) / 8, 1);
+    glUniform1i(0, g_f.w); glUniform1i(1, g_f.h); glUniform1i(2, scale); glUniform1i(3, fine);
+    glDispatchCompute((GLuint)(g_f.w * scale + 7) / 8, (GLuint)(g_f.h * scale + 7) / 8, 1);
     glMemoryBarrier(GL_ALL_BARRIER_BITS);
 }
 static double gpu_ms(int scale, bool fine) {
@@ -232,13 +100,13 @@ int main(int argc, char** argv) {
     std::vector<std::string> caps;
     std::string pics;
     int reps = 40;
-    for (int i = 2; i < argc; ++i) {
+    for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--png" && i + 1 < argc) pics = argv[++i];
         else if (a == "--reps" && i + 1 < argc) reps = std::atoi(argv[++i]);
         else caps.push_back(a);
     }
-    if (caps.empty()) return die("vdp2_bench SHADER CAPTURE... [--png DIR] [--reps N]");
+    if (caps.empty()) return die("vdp2_bench CAPTURE... [--png DIR] [--reps N]");
     auto plat = (PFNEGLGETPLATFORMDISPLAYPROC)eglGetProcAddress("eglGetPlatformDisplay");
     EGLDisplay dpy = plat ? plat(0x31DD /* EGL_PLATFORM_SURFACELESS_MESA */, nullptr, nullptr) : EGL_NO_DISPLAY;
     if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) return die("no EGL display without a window");
@@ -250,10 +118,8 @@ int main(int argc, char** argv) {
     GLF(G)
     std::printf("card: %s, %s\n", (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
 
-    std::string src;
-    if (FILE* f = std::fopen(argv[1], "rb")) { char b[4096]; size_t n; while ((n = std::fread(b, 1, sizeof b, f)) > 0) src.append(b, n); std::fclose(f); }
     GLuint sh = glCreateShader(GL_COMPUTE_SHADER), prog = glCreateProgram();
-    const char* sp = src.c_str();
+    const char* sp = kVdp2Comp;
     Clk::time_point tc = Clk::now();
     glShaderSource(sh, 1, &sp, nullptr); glCompileShader(sh); glAttachShader(prog, sh); glLinkProgram(prog);
     GLint ok = 0;
@@ -283,12 +149,12 @@ int main(int argc, char** argv) {
         double cpu = ms_since(t);
         if (!(reg(0) & 0x8000)) { std::printf("%-14s display off\n", name.c_str()); continue; }
         auto read_back = [&](int s) {
-            std::vector<uint32_t> px((size_t)(g_w * s * g_h * s));
-            glGetTextureSubImage(tex, 0, 0, 0, 0, g_w * s, g_h * s, 1, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)(px.size() * 4), px.data());
+            std::vector<uint32_t> px((size_t)(g_f.w * s * g_f.h * s));
+            glGetTextureSubImage(tex, 0, 0, 0, 0, g_f.w * s, g_f.h * s, 1, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)(px.size() * 4), px.data());
             return px;
         };
         long wrong = 0;
-        build(1, false); upload(); dispatch(1, false);
+        vdp2_gpu_build(g_f, 1, false); upload(); dispatch(1, false);
         std::vector<uint32_t> px = read_back(1);
         for (size_t k = 0; k < px.size(); ++k) {
             uint32_t p = px[k];
@@ -298,12 +164,12 @@ int main(int argc, char** argv) {
         double r[4];
         const int scales[4] = {1, 4, 4, 6};
         for (int k = 0; k < 4; ++k) {
-            build(scales[k], k == 2); upload();
+            vdp2_gpu_build(g_f, scales[k], k == 2); upload();
             std::vector<double> v;
             gpu_ms(scales[k], k == 2);
             for (int j = 0; j < reps; ++j) v.push_back(gpu_ms(scales[k], k == 2));
             r[k] = median(v);
-            if (!pics.empty() && (k == 1 || k == 2)) write_ppm(pics + "/" + name + (k == 2 ? "-fine" : "-plain") + ".ppm", read_back(4), g_w * 4, g_h * 4);
+            if (!pics.empty() && (k == 1 || k == 2)) write_ppm(pics + "/" + name + (k == 2 ? "-fine" : "-plain") + ".ppm", read_back(4), g_f.w * 4, g_f.h * 4);
         }
         if (r[2] > worst4) { worst4 = r[2]; heavy = i; }
         worst = std::max(worst, r[3]);
@@ -321,7 +187,7 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_until(due);
         due += std::chrono::nanoseconds(4170833);
         Clk::time_point t = Clk::now();
-        build(4, true); upload();
+        vdp2_gpu_build(g_f, 4, true); upload();
         cpu.push_back(ms_since(t));
         card.push_back(gpu_ms(4, true));
         all.push_back(ms_since(t));

@@ -56,3 +56,17 @@ PHASE 3, THE EXPERIMENT (WAY 1 of the plan: the graphics card composes the whole
        second (the card clocks down, so it takes longer): card 0.98 ms, worst 1.01; processor 1.05, worst 1.35; all of it 2.24, worst 2.53 of 4.17 ms.
        DECIDED: WAY 1. Not measured: the plasma PC's HD 7800 (budget 16.7 ms there).
        The sprites come from VDP1's finished picture here; moving them one by one is the next question.
+Step 7: THE WINDOW SHOWS THE GRAPHICS CARD'S PICTURE (still 60 a second).
+       saturnkit/runtime/gpu.cpp (new): every field vdp2_compose's picture stays the reference; the card's picture at 1x must equal it pixel for pixel, then it is drawn at the
+       first whole size that fills the window (5x at 1080 lines) and scaled to 4:3. Different -> the old picture, counted, the first 5 written to saves/wrong-N.bin for
+       tools/gpu/vdp2_bench. F9 switches; SATURNKIT_GPU=0 = off; SATURNKIT_FINE=0 = the map's pixels as coarse as the game's.
+       The shader is now in saturnkit/runtime/vdp2_comp.h (one copy, carried by the program; the bench uses it too); tools/gpu/vdp2.comp goes.
+       Tested here without a window on a software OpenGL: 47 of 47 fields exact through gpu.cpp; a picture changed by one pixel is caught and the old one shown; the 4x picture =
+       the 1x picture enlarged (the fine map apart). THE WINDOW PART IS NOT TESTED YET. Read in the log: "graphics card: ... WRONG 0", time a field.
+       Looks different on purpose: the old window stretched 320x224 with smoothing, so pixel edges are crisper now everywhere.
+Step 7 RESULT (window4.log, user, fullscreen, 8 min: Chestoria, world map, 5 battles): 24501 fields exact, WRONG 0; time a field 0.6 ms, longest 3.5. 90 of 29650 pictures uneven (0.3 %),
+       22 late (more than before, 6 of 82128; F9 was pressed 23 times: not checked whether that is the reason), sound 1 time empty. User: "looked amazing", "way better".
+       Still wanted by her: still softening, 240, even diagonals. Too blurry is as annoying to her as too sharp; the strain comes from the CHANGE when motion stops.
+       "Left menu text blurry": not a fault. Items / Magic / ... are small drawings with half tones in the game's art ("Items" is 24 pixels wide); the right text is a plain font.
+       "Inn sign very blurry walking left and right" (Chestoria): measured on 4 fields of her recording: the sign moves exactly with the ground, 2 px a field (120 px/s); what differs
+       from the shifted previous picture is only Pike and Eka. So it is the motion blur of 60 steps a second, strongest on small lettering. A test place for 240.

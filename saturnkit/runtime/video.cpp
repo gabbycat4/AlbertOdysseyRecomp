@@ -86,6 +86,7 @@ static void vblank_in(uint64_t now) {
         host_present(g_frame);
     } else if (compose) {
         vdp2_compose(g_frame);
+        host_prepare(g_frame);
         if (shot) write_png(g_cfg.out + "/shot-" + n + ".png", g_frame);
         host_pace(now);
         host_present(g_frame);

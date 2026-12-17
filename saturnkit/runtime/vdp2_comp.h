@@ -1,6 +1,7 @@
-#version 450 core
+#pragma once
+static const char kVdp2Comp[] = R"GLSL(#version 450 core
 // VDP2's picture of a field on the graphics card: saturnkit/runtime/vdp2.cpp's per-pixel half, rule for
-// rule (its set-up half stays on the processor and fills the buffers: vdp2_bench.cpp).
+// rule (its set-up half stays on the processor and fills the buffers: vdp2_gpu_build, vdp2.cpp).
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba8, binding = 0) writeonly uniform image2D g_out;
 layout(location = 0) uniform int W;             // the game's picture
@@ -270,3 +271,4 @@ void main() {
     }
     imageStore(g_out, o, vec4(vec3(t) / 255.0, 1.0));
 }
+)GLSL";
