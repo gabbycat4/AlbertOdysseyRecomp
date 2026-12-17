@@ -103,3 +103,5 @@ Step 11: THE BOUNCE (softcamera.mp4, her session replayed): the camera ran past 
        the goal, evened motion trails (0 to 1.75 pixels) and is never ahead. Her stops that go back by more than 0.1 pixel: towns 19 of 37 -> 0, map 5 of 5 -> 0.
        Eka on the map hops 2-4 pixels to her place when the walk starts or ends (the game's own): at most 0.5 pixel a field. NOT YET SEEN IN THE WINDOW.
        To watch: the screen's edge while walking (the strip the game thinks has gone), battles and menus (they count as still = softened).
+Step 11 RESULT (window8.log, user, 4.5 min, all of it at 40 %): committed (4c5496a), "a fantastic night". 54390 pictures, 10 uneven (0.02 %), 1 late, longest 8.8 ms, WRONG 0, sound 0 times empty.
+       Wishes, in her order: Comfort menu, then faster battles, then smoother battles. Flashes and shakes: not needed, nothing bad seen. Townspeople: fine as they are.

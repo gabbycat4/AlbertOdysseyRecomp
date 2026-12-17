@@ -1,0 +1,32 @@
+--- saturnkit/runtime/video.cpp	2026-12-17 11:09:54.544353460 +0000
++++ saturnkit/runtime/video.cpp	2026-12-17 10:58:03.321000000 +0000
+@@ -16,6 +16,9 @@
+ // began are kept for the lines before it.
+ #include "saturn.h"
+ #include "video.h"
++#include "packet_io.h"
++#include <cstdlib>
++#include <cstring>
+ #include <algorithm>
+ #include <cstdio>
+ #include <string>
+@@ -86,6 +89,19 @@
+         if (shot) write_png(g_cfg.out + "/shot-" + n + ".png", g_frame);
+         host_submit(g_frame, now);
+     }
++    if (const char* e = std::getenv("SAT_GLIDE")) {      // scratch: FROM:TO:PFROM:PTO  (log, packets)
++        static unsigned long long v[4]; static FILE* log; static FieldPacket pk;
++        if (!log) { std::sscanf(e, "%llu:%llu:%llu:%llu", v, v+1, v+2, v+3); log = std::fopen((g_cfg.out + "/glide.csv").c_str(), "w"); vdp1_record_sprites(true); std::atexit([]{}); }
++        if (g_vblanks >= v[0] && g_vblanks <= v[1]) {
++            if (!compose) vdp2_compose(g_frame);
++            field_fill(pk, g_frame, (g_vblanks >= v[2] && g_vblanks <= v[3]) ? 4 : 1);
++            std::fprintf(log, "%llu,%d,%d,%g,%g,%g,%g,%g,%g", (unsigned long long)g_vblanks, pk.spr_ok, pk.moves, pk.check.on ? pk.check.lines[0].n[0].bx/256.0 : 0, pk.check.on ? pk.check.lines[0].n[0].by/256.0 : 0, pk.nbg[0][0], pk.nbg[0][1], pk.nbg[0][2], pk.nbg[0][3]);
++            for (auto& s : pk.spr) std::fprintf(log, ",%g %g %g %g %d %d", s.a[0], s.a[1], s.b[0], s.b[1], s.bw, s.bh);
++            std::fputc('\n', log); std::fflush(log);
++            if (g_vblanks >= v[2] && g_vblanks <= v[3]) { FILE* f = std::fopen((g_cfg.out + "/pk-" + n + ".bin").c_str(), "wb"); packet_io(f, pk, true); std::fclose(f); }
++            if (g_vblanks == v[1]) glide_report();
++        }
++    }
+     scu_raise(IRQ_VBLANK_IN);
+     scu_frame_event(0);
+ }
