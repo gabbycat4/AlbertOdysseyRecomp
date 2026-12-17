@@ -1,5 +1,12 @@
 # pc-albertodyssey
 
+**"Easy on the Eyes" version, work in progress.** This project starts from
+[vs-sr-dev/pc-albertodyssey](https://github.com/vs-sr-dev/pc-albertodyssey)
+(MIT, Samuele Voltan) at 45d25d6 and goes its own way from there. `saturnkit/`
+is taken from [vs-sr-dev/saturnkit](https://github.com/vs-sr-dev/saturnkit) at
+1b345ef and is changed here: an ordinary folder, no submodule. The text below
+is still the original README.
+
 Toward a native PC port of **Albert Odyssey: Legend of Eldean** (Sega
 Saturn, 1996 in Japan as *Albert Odyssey Gaiden* by Sunsoft; 1997 in North
 America, translated and published by Working Designs), a 2D role-playing

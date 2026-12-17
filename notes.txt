@@ -1,0 +1,18 @@
+ALBERT ODYSSEY, EASY ON THE EYES - DIARY (the plan: ~/Projects/AlbertOdessyRecompplan.txt)
+==========================================================================================
+Dec 17 2026, PHASE 0
+Step 1: saturnkit moved inside as an ordinary folder (60 files, identical to vs-sr-dev/saturnkit 1b345ef). upstream = his repository, only to look.
+Step 2: tools/recomp.py and tools/run.py without the Windows paths. User's build (Ryzen, clang 23): self-test 15517 vectors, 0 failures; the run without a
+       window reaches the first house; hardware log byte for byte the same as a gcc 11 build.
+Step 3: FIRST WINDOW ON LINUX (user, 4 min 21 s, window 1280x960, PS4 pad): picture right, pad works, sound 0 times empty, 0 chunks dropped. Walked Harpy Forest,
+       talked, opened the menu, saved in slot 2, a story part.
+       Real play now lives in saves/ (not in git): backup.bin, and per start a copy of it + the recorded pad. Test runs stay in build/run.
+       Her recording replayed without a window: same pictures (2 of her F12 shots compared), same save except its date (the game's clock is the PC's clock).
+       Saving writes ALBERT_G_00 as a trial and deletes it again: normal.
+DIAGONALS (user: "uneven, or slowed down, blurry"). Measured, Harpy Forest, one line per field:
+       straight:  2, 2, 2, 2 px           = even
+       diagonal:  1.375 px across AND 1.375 px down (1.94 px along the diagonal: as fast as straight), but the picture shows whole pixels, so across and down
+                  each go 1, 1, 2, 1, 2 ..., and often one steps 1 while the other steps 2 = a small zigzag.
+       The game's own movement, not a fault of the port. The scroll registers keep the 1.375, so the in-between pictures (Phases 3 and 4) can use it.
+       To watch then: Pike himself is a sprite and has only whole pixels.
+TO DO later, from the log: mosaic (MZCTL 0008, 1108), asked for in the menu at VBlank ~14527 (Magic page), is not done; RBG1 in the WD logo; CCCTL 0403 in the prologue.

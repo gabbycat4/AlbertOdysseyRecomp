@@ -5,9 +5,12 @@
 
 --play opens the window (keys in saturnkit/runtime/host.cpp: arrows, Enter
 START, Z X C = A B C, A S D = X Y Z, Q W = L R; F12 saves the picture, F11
-fullscreen) with no pad script and no end, and records the pad to
-build/run/play-DATE-TIME.txt: `--input @that-file` plays the same game
-again, headless, to the same VBlanks. Without it the run is headless:
+fullscreen) with no pad script and no end. Real play lives in saves/, apart
+from the test runs in build/run: saves/backup.bin holds the in-game saves,
+and every start leaves a pair there, play-DATE-TIME.txt (the pad) and
+play-DATE-TIME.backup.bin (the saves as they were at that start). To play
+the same game again, headless, copy that .backup.bin to build/run/backup.bin
+and give `--input @that-txt-file`. Without --play the run is headless:
 it boots the disc (iso/*.cue) into the recompiled program
 (build/recomp-build, from `python tools/recomp.py --build`), with the pad
 script that reaches the first house: START in the prologue at VBlank 1600
@@ -22,6 +25,7 @@ Markdown tables, registers named by saturnkit.hw.
 import argparse
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +35,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 BUILD = os.path.join(ROOT, "build", "recomp-build")
 OUT = os.path.join(ROOT, "build", "run")
+SAVES = os.path.join(ROOT, "saves")
 
 # VBlanks (60 Hz): START in the prologue, START twice on the title
 SCRIPT = "1600:START,1608:,3600:START,3606:,3624:START,3630:"
@@ -77,17 +82,21 @@ def main():
     cue = glob.glob(os.path.join(ROOT, "iso", "*.cue"))
     if not cue:
         sys.exit("no .cue in iso/")
-    os.makedirs(OUT, exist_ok=True)
+    out = SAVES if a.play else OUT
+    os.makedirs(out, exist_ok=True)
     exe = os.path.join(BUILD, "saturn")
     if not os.path.exists(exe):
         sys.exit("no %s: build it first with python tools/recomp.py --build --test" % exe)
-    cmd = [exe, "--cue", cue[0], "--out", OUT]
+    cmd = [exe, "--cue", cue[0], "--out", out]
     if a.play:
         if a.input is not None:
             cmd += ["--input", a.input]
-        record = os.path.join(OUT, "play-%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
-        cmd += ["--record-input", record]
-        print("the pad is recorded to %s (give it back with --input @FILE)" % record)
+        start = os.path.join(out, "play-" + time.strftime("%Y%m%d-%H%M%S"))
+        backup = os.path.join(out, "backup.bin")
+        if os.path.exists(backup):
+            shutil.copy2(backup, start + ".backup.bin")
+        cmd += ["--record-input", start + ".txt"]
+        print("the pad is recorded to %s.txt" % start, flush=True)
     else:
         cmd += ["--headless", "--vblanks", str(a.vblanks)]
         script = a.input if a.input is not None else SCRIPT
