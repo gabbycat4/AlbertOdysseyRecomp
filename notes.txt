@@ -70,3 +70,21 @@ Step 7 RESULT (window4.log, user, fullscreen, 8 min: Chestoria, world map, 5 bat
        "Left menu text blurry": not a fault. Items / Magic / ... are small drawings with half tones in the game's art ("Items" is 24 pixels wide); the right text is a plain font.
        "Inn sign very blurry walking left and right" (Chestoria): measured on 4 fields of her recording: the sign moves exactly with the ground, 2 px a field (120 px/s); what differs
        from the shifted previous picture is only Pike and Eka. So it is the motion blur of 60 steps a second, strongest on small lettering. A test place for 240.
+Step 8: 240 PICTURES A SECOND (ground and characters together).
+       host.cpp: two threads. The game's ends every field with a FieldPacket (vdp2_gpu.h), some ms before its time; the window's shows it as 4 pictures (240 Hz; SATURNKIT_PPS).
+       vdp1.cpp: every sprite is also drawn alone (its own pixels), so it can be put down anywhere. glide.cpp checks that the sprites together give VDP1's picture exactly.
+       glide.cpp: shown place = real place + lag; a move of m gives lag -m, worked off until the game's next step (1 field in towns, 2 on the world map). Uneven steps
+       (2, 1, 2, 1) run at the mean of the last 12, at most 1.25 pixels off. In towns sprites move against the ground (NBG0), so what stands on it stays on it.
+       vdp2.cpp smooth(): the map's tilt table is whole pixels; its mean over 9 lines, or rows of the ground jump by 5 screen pixels now and then.
+       F10 = motion on / off; F9 = the old picture. SATURNKIT_GLIDE=0.
+       MEASURED here (her recording 4, software OpenGL, 4x): town, walking left: ground exactly 2 output pixels in every picture, Pike 0. World map: unevenness of the steps
+       0.61 -> 0.05 pixels a field; ground 1 output pixel in every picture. Shown plainly (no motion): the star wipe ("a shape too large"), black screens.
+       NOT TESTED: the window and the two threads (no window here).
+       Later: people who step only every few fields; soft camera; still softening; the game's speed on one core with all this (plasma PC).
+Step 8 RESULT (window5.log, user, fullscreen, 7.5 min: Chestoria, world map, 2 battles): 109474 pictures at 240, 126 uneven (0.1 %), 33 late, 31 left out, longest 23.3 ms;
+       24225 fields exact, WRONG 0; sound 0 times empty. User: "incredible", the Inn sign "perfect", world map "incredible", all directions smooth. Still missing: still softening.
+       "The Inn door shakes" (her video shakingdoor.mp4): the door is a sprite, and in towns VDP1's picture is ONE FIELD AHEAD of the ground: at every start and stop it left its wall
+       by 2 pixels for a field. On diagonals it also trembled by less than a pixel (whole pixels against a ground that moves 1.375).
+Step 9: glide.cpp: in towns the sprites of the field before go with this field's ground (g_held); a thing that stays within 1.05 pixels of its place while the ground scrolls by
+       parts of a pixel is shown standing (Axis::stands). Her walk replayed, the door's moves against its wall: 207 -> 1 (0.2 pixels). NOT YET SEEN IN THE WINDOW.
+       The world map does not need it: sprites and ground step in the same field there. Other towns: to be watched.

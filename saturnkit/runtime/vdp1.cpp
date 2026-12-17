@@ -169,7 +169,15 @@ static Rgb mix(const Rgb& a, const Rgb& b, int k, int n) {
 // A line from p0 to p1; for a texture, row v, its columns spread along the line.
 static bool outside_clip(const Cmd& c, int x0, int y0, int x1, int y1);
 
+// the extent of what the command being run draws, before any clipping (for the sprites one by one)
+static int g_ex0, g_ey0, g_ex1, g_ey1;
+static void extent(const Pt& p) {
+    g_ex0 = std::min(g_ex0, p.x); g_ey0 = std::min(g_ey0, p.y);
+    g_ex1 = std::max(g_ex1, p.x); g_ey1 = std::max(g_ey1, p.y);
+}
+
 static void line(const Cmd& c, Pt p0, Pt p1, int v, Rgb g0, Rgb g1) {
+    extent(p0); extent(p1);
     if (outside_clip(c, std::min(p0.x, p1.x), std::min(p0.y, p1.y), std::max(p0.x, p1.x), std::max(p0.y, p1.y))) return;
     int dx = p1.x - p0.x, dy = p1.y - p0.y;
     int adx = std::abs(dx), ady = std::abs(dy);
@@ -235,6 +243,7 @@ static bool outside_clip(const Cmd& c, int x0, int y0, int x1, int y1) {
 }
 
 static void quad(const Cmd& c, Pt a, Pt b, Pt cc, Pt d) {
+    extent(a); extent(b); extent(cc); extent(d);
     if (outside_clip(c, std::min({a.x, b.x, cc.x, d.x}), std::min({a.y, b.y, cc.y, d.y}),
                      std::max({a.x, b.x, cc.x, d.x}), std::max({a.y, b.y, cc.y, d.y})))
         return;
@@ -369,6 +378,46 @@ static uint16_t g_ifb[512 * 256];               // the frame in between
 static bool g_show_ifb;
 static uint64_t g_fields;
 static float g_alpha;
+// ---- the sprites one by one (vdp1_sprites) ------------------------------------------------------
+// While a frame is drawn, every command is run a second time, alone, into a framebuffer of its own, at the
+// origin and without clipping: its pixels, to be put down anywhere on the screen. What a command only does to
+// the pixels under it (shadow, half-transparency, MSB on) cannot be kept like this: the frame says why.
+static bool g_rec_on;
+static SpriteFrame g_spr_cur, g_spr_shown;
+static uint16_t g_alone[512 * 256];
+
+void vdp1_record_sprites(bool on) { g_rec_on = on; }
+const SpriteFrame& vdp1_sprites() { return g_spr_shown; }
+
+static void record_sprite(const uint8_t* cmd, uint32_t a) {
+    if ((cw(cmd, 0) & 0xF) > 7 || g_ex1 < g_ex0 || g_spr_cur.why) return;
+    uint16_t pmod = cw(cmd, 4);
+    Sprite1 s{};
+    s.x = g_ex0; s.y = g_ey0; s.w = s.bw = g_ex1 - g_ex0 + 1; s.h = s.bh = g_ey1 - g_ey0 + 1;
+    if (s.x > g_sys_x + 16 || s.y > g_sys_y + 16 || s.x + s.w < -16 || s.y + s.h < -16) return;   // far off the screen
+    if (pmod & 0x8000 || (pmod & 3) == 1 || (pmod & 3) == 3) { g_spr_cur.why = "mixed with what is under it"; return; }
+    if ((pmod & 0x600) == 0x600) { g_spr_cur.why = "clipped to the outside"; return; }
+    if (s.w > 512 || s.h > 256) { g_spr_cur.why = "a shape too large"; return; }
+    s.colr = cw(cmd, 6); s.pmod = pmod; s.srca = cw(cmd, 8); s.size = cw(cmd, 10);
+    s.cx0 = 0; s.cy0 = 0; s.cx1 = std::min(g_sys_x, 511); s.cy1 = std::min(g_sys_y, 255);
+    if (pmod & 0x400) {
+        s.cx0 = std::max(s.cx0, g_ux0); s.cy0 = std::max(s.cy0, g_uy0); s.cx1 = std::min(s.cx1, g_ux1); s.cy1 = std::min(s.cy1, g_uy1);
+    }
+    s.mesh = pmod & 0x100;
+    uint8_t b[32];
+    std::copy(cmd, cmd + 32, b);
+    b[4] &= (uint8_t)~0x07;                     // no mesh, no user clipping
+    int lx = g_local_x, ly = g_local_y, sx = g_sys_x, sy = g_sys_y;
+    uint16_t* target = g_target;
+    for (int y = 0; y < s.h; ++y) std::fill(&g_alone[y * 512], &g_alone[y * 512] + s.w, 0);
+    g_target = g_alone; g_local_x -= s.x; g_local_y -= s.y; g_sys_x = 511; g_sys_y = 255;
+    command(b, a);
+    g_target = target; g_local_x = lx; g_local_y = ly; g_sys_x = sx; g_sys_y = sy;
+    s.off = (uint32_t)g_spr_cur.px.size();
+    for (int y = 0; y < s.h; ++y) g_spr_cur.px.insert(g_spr_cur.px.end(), &g_alone[y * 512], &g_alone[y * 512] + s.w);
+    g_spr_cur.s.push_back(s);
+}
+
 static std::vector<uint64_t> g_next_keys;       // vdp1_next_draw_keys: by command address / 32
 
 void vdp1_next_draw_keys(std::vector<uint64_t> keys) { g_next_keys = std::move(keys); }
@@ -404,7 +453,9 @@ static void draw() {
             rc.addr = a;
             rc.key = a / 32 < g_next_keys.size() ? g_next_keys[a / 32] : 0;
             for (int i = 0; i < 32; ++i) rc.b[i] = g_vdp1_vram[(a + i) & 0x7FFFF];
+            g_ex0 = g_ey0 = INT_MAX; g_ex1 = g_ey1 = INT_MIN;
             command(rc.b, a);
+            if (g_rec_on) record_sprite(rc.b, a);
             if (rec) rec->cmds.push_back(rc);
             ++n;
         }
@@ -676,6 +727,8 @@ void vdp1_vblank_out() {
     if (one_cycle || g_change_pending) {
         g_change_pending = false;
         g_draw_fb ^= 1;
+        std::swap(g_spr_shown, g_spr_cur);
+        g_spr_cur.clear();
         ++g_frame_changes;
         if (g_cfg.interp) {
             g_rec_prev = std::move(g_rec_last);

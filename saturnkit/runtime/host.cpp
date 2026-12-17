@@ -2,19 +2,20 @@
 // field VDP2 composes, the pad from the keyboard and a gamepad, the pace,
 // and PNG files.
 //
-// The frame is shown at VBlank-IN (video.cpp), scaled to a 4:3 picture as
-// large as the window allows; for a PAL disc the screen is 256 lines tall,
-// and a 224-line picture sits in the middle of it, as on a European TV. Time stays virtual (a run with the same pad
-// is the same run); with a window, each VBlank-IN waits until the host's
-// clock has caught up with it, so the game runs at the Saturn's speed, and
-// a host that falls behind by more than 100 ms is not made to catch up.
-// --realtime takes the host's clock itself instead.
+// Two threads. The game's (the Saturn) ends every field at VBlank-IN with a FieldPacket (vdp2_gpu.h), handed
+// over as soon as it is ready, some ms before its time; then it waits for that time, so the game runs at the
+// Saturn's speed. Time stays virtual (a run with the same pad is the same run); a host that falls behind by
+// more than 100 ms is not made to catch up. --realtime takes the host's clock itself instead. The window's
+// (the program's first: SDL wants it) shows each field as 1 to 4 pictures, as many as the display has room for,
+// each with everything part of the way to its place (glide.cpp), scaled to a 4:3 picture as large as the
+// window allows; for a PAL disc the screen is 256 lines tall, and a 224-line picture sits in the middle of it.
 //
 // The pad (port 1, a standard Saturn pad; smpc.cpp):
 //   keyboard  arrows, Enter START, Z X C = A B C, A S D = X Y Z, Q W = L R
 //   gamepad   d-pad or left stick, Start, south A, east B, right shoulder C,
 //             west X, north Y, left shoulder Z, triggers L and R
 // F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
+// F10 switches the motion between the game's steps (glide.cpp).
 // F12 saves the picture (out/shot-VBLANK.png); F11 or Alt+Enter switches
 // fullscreen. Closing the window ends the run.
 //
@@ -30,8 +31,15 @@
 #include <SDL3/SDL.h>
 #include <GL/glcorearb.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
 
 #define HOST_GL_FUNCS(X)                                                            \
     X(PFNGLCLEARPROC, glClear)                                                      \
@@ -52,20 +60,28 @@ HOST_GL_FUNCS(HOST_GL_DEFINE)
 static SDL_Window* g_win;
 static SDL_Gamepad* g_pad;
 static GLuint g_tex, g_fbo, g_gpu_fbo;
-static bool g_gpu_shown;                        // this field's picture is the graphics card's
-static int g_gpu_scale;
 static int g_tex_w, g_tex_h;
-static uint16_t g_buttons;
+static std::atomic<uint16_t> g_buttons;          // the window's thread writes, the game's reads
 static const Frame* g_last;
 using Clock = std::chrono::steady_clock;
 static Clock::time_point g_base;                // host time of virtual time 0
 static bool g_paced;
+static std::atomic<bool> g_quit;
+static std::atomic<int> g_scale{4};              // output pixels for a game pixel
+static int g_per_field = 1;                     // pictures shown for each field of the game
+// the fields on their way from the game's thread to the window's, and the used ones on their way back
+static std::mutex g_mu;
+static std::condition_variable g_cv;
+static std::deque<std::unique_ptr<FieldPacket>> g_ready_fields;
+static std::vector<std::unique_ptr<FieldPacket>> g_free;
+static uint64_t g_left_out, g_waited;
 
 bool host_wants_frame() { return g_win != nullptr; }
 uint16_t host_pad() { return g_buttons; }
 
 bool host_open() {
     if (g_cfg.headless) return true;
+    if (g_win) { g_base = Clock::now(); return true; }   // opened by main; the game starts now
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) { sat_note("SDL: %s", SDL_GetError()); return false; }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
@@ -90,6 +106,13 @@ bool host_open() {
     const char* driver = SDL_GetCurrentVideoDriver();
     sat_note("window: %s, display %.2f Hz, vsync %s (interval %d)", driver ? driver : "?",
              mode ? mode->refresh_rate : 0.0f, vsync ? "on" : "REFUSED", interval);
+    const char* pps = std::getenv("SATURNKIT_PPS");
+    double rate = pps ? std::atof(pps) : mode ? mode->refresh_rate : 60.0;
+    g_per_field = std::clamp((int)std::lround(rate / 59.94), 1, 4);
+    const char* gl = std::getenv("SATURNKIT_GLIDE");
+    g_glide_on = !(gl && gl[0] == '0');
+    sat_note("pictures: %d a second; motion between the game's steps %s (F10 switches)", g_per_field * 60, g_glide_on ? "ON" : "off");
+    vdp1_record_sprites(true);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glCreateFramebuffers(1, &g_fbo);
     glCreateFramebuffers(1, &g_gpu_fbo);
@@ -126,7 +149,7 @@ void host_audio_push(const int16_t* lr, int frames) {
     SDL_PutAudioStreamData(g_audio, lr, frames * 4);
 }
 
-// how evenly the pictures reached the window: the time from one swap to the next, 16.7 ms if all is well
+// how evenly the pictures reached the window: the time from one swap to the next
 static uint64_t g_shown, g_uneven, g_late;
 static double g_longest_ms;
 static Clock::time_point g_last_swap;
@@ -135,17 +158,19 @@ static void count_picture() {
     Clock::time_point t = Clock::now();
     if (g_shown++) {
         double ms = std::chrono::duration<double, std::milli>(t - g_last_swap).count();
-        if (ms < 14.6 || ms > 18.8) ++g_uneven;         // more than 2 ms off
-        if (ms > 25.0) ++g_late;
+        double want = 16.68335 / g_per_field;
+        if (std::fabs(ms - want) > 1.5) ++g_uneven;
+        if (ms > want * 1.5 + 1) ++g_late;
         g_longest_ms = std::max(g_longest_ms, ms);
     }
     g_last_swap = t;
 }
 
 void host_audio_report() {
-    if (g_win) gpu_report();
-    if (g_win) std::fprintf(stderr, "  pictures: %llu shown, %llu more than 2 ms uneven, %llu late (over 25 ms), longest %.1f ms; %s\n",
-                            (unsigned long long)g_shown, (unsigned long long)g_uneven, (unsigned long long)g_late, g_longest_ms,
+    if (g_win) { gpu_report(); glide_report(); }
+    if (g_win) std::fprintf(stderr, "  pictures: %llu shown, %llu more than 1.5 ms uneven, %llu late (over %.1f ms), longest %.1f ms, %llu left out; %s\n",
+                            (unsigned long long)g_shown, (unsigned long long)g_uneven, (unsigned long long)g_late, 16.68335 / g_per_field * 1.5 + 1, g_longest_ms,
+                            (unsigned long long)g_left_out,
                             SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN ? "fullscreen at the end" : "in a window at the end");
     if (g_audio) std::fprintf(stderr, "  audio stream: %d times empty, %d chunks dropped\n", g_underruns, g_dropped);
 }
@@ -203,7 +228,8 @@ static void events() {
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
         case SDL_EVENT_QUIT:
-            sat_stop("the window was closed");
+            g_quit = true;                      // the game's thread ends the run
+            break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!g_pad) {
                 g_pad = SDL_OpenGamepad(e.gdevice.which);
@@ -220,6 +246,10 @@ static void events() {
                 g_gpu_on = !g_gpu_on;
                 sat_note("graphics card picture %s", g_gpu_on ? "ON" : "off");
             }
+            if (e.key.scancode == SDL_SCANCODE_F10) {
+                g_glide_on = !g_glide_on;
+                sat_note("motion between the game's steps %s", g_glide_on ? "ON" : "off");
+            }
             if (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 SDL_SetWindowFullscreen(g_win, !(SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN));
             break;
@@ -228,31 +258,21 @@ static void events() {
     read_pad();
 }
 
-// before the wait for the clock: the picture on the graphics card, at the first whole size that fills the window
-void host_prepare(const Frame& f) {
-    g_gpu_shown = false;
-    if (!g_win || !f.w || !f.h) return;
-    int ww = 0, wh = 0;
-    SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
-    int sh = std::min(wh, ww * 3 / 4), sw = sh * 4 / 3;
-    g_gpu_scale = std::clamp(std::max((sh + f.h - 1) / f.h, (sw + f.w - 1) / f.w), 1, 8);
-    if (!gpu_compose(f, g_gpu_scale)) return;
-    glNamedFramebufferTexture(g_gpu_fbo, GL_COLOR_ATTACHMENT0, gpu_texture(), 0);
-    g_gpu_shown = true;
-}
-
-void host_present(const Frame& f) {
-    if (!g_win) return;
-    g_last = &f;
-    if (f.w != g_tex_w || f.h != g_tex_h) {
-        if (g_tex) glDeleteTextures(1, &g_tex);
-        glCreateTextures(GL_TEXTURE_2D, 1, &g_tex);
-        glTextureStorage2D(g_tex, 1, GL_RGBA8, f.w, f.h);
-        glNamedFramebufferTexture(g_fbo, GL_COLOR_ATTACHMENT0, g_tex, 0);
-        g_tex_w = f.w;
-        g_tex_h = f.h;
-    }
-    glTextureSubImage2D(g_tex, 0, 0, 0, f.w, f.h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, f.px.data());
+// ---- the window's thread ------------------------------------------------------------------------
+static void show(const FieldPacket& p, bool card) {
+    const Frame& f = p.ref;
+    if (!f.w || !f.h) return;
+    if (!card) {
+        if (f.w != g_tex_w || f.h != g_tex_h) {
+            if (g_tex) glDeleteTextures(1, &g_tex);
+            glCreateTextures(GL_TEXTURE_2D, 1, &g_tex);
+            glTextureStorage2D(g_tex, 1, GL_RGBA8, f.w, f.h);
+            glNamedFramebufferTexture(g_fbo, GL_COLOR_ATTACHMENT0, g_tex, 0);
+            g_tex_w = f.w;
+            g_tex_h = f.h;
+        }
+        glTextureSubImage2D(g_tex, 0, 0, 0, f.w, f.h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, f.px.data());
+    } else glNamedFramebufferTexture(g_gpu_fbo, GL_COLOR_ATTACHMENT0, gpu_texture(), 0);
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -264,22 +284,70 @@ void host_present(const Frame& f) {
     if (sh > wh) { sh = wh; sw = wh * 4 / 3; }
     int tv_lines = bios_pal() ? std::max(256, f.h) : f.h;
     int ph = sh * f.h / tv_lines;
-    int dx = (ww - sw) / 2, dy = (wh - ph) / 2;
-    if (g_gpu_shown)
-        glBlitNamedFramebuffer(g_gpu_fbo, 0, 0, 0, f.w * g_gpu_scale, f.h * g_gpu_scale, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-    else
-        glBlitNamedFramebuffer(g_fbo, 0, 0, 0, f.w, f.h, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-    SDL_GL_SwapWindow(g_win);
-    count_picture();
-    events();
+    int dx = (ww - sw) / 2, dy = (wh - ph) / 2, k = card ? p.scale : 1;
+    glBlitNamedFramebuffer(card ? g_gpu_fbo : g_fbo, 0, 0, 0, f.w * k, f.h * k, dx, dy + ph, dx + sw, dy, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // the first whole size that fills the window, for the fields to come
+    g_scale = std::clamp(std::max((sh + f.h - 1) / f.h, (sw + f.w - 1) / f.w), 1, 8);
 }
 
-void host_pace(uint64_t now) {
-    if (!g_win || !g_paced) return;
-    Clock::time_point due = g_base + std::chrono::nanoseconds(now);
-    Clock::time_point t = Clock::now();
-    if (t > due + std::chrono::milliseconds(100)) g_base += t - due;   // behind: do not run to catch up
-    else if (due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
+void host_loop() {
+    const auto field = std::chrono::nanoseconds(16683350);
+    using Packet = std::unique_ptr<FieldPacket>;
+    Packet cur, next;
+    bool cur_card = false, next_card = false, next_here = false;   // shown by the card; next: received
+    int k = 0;                                  // the pictures of cur shown so far
+    for (;;) {
+        events();
+        if (!next) {
+            std::unique_lock<std::mutex> lk(g_mu);
+            // with pictures of cur left to show there is no need to wait
+            if (g_ready_fields.empty() && (!cur || k >= g_per_field)) g_cv.wait_for(lk, std::chrono::milliseconds(cur ? 4 : 20));
+            if (!g_ready_fields.empty()) { next = std::move(g_ready_fields.front()); g_ready_fields.pop_front(); }
+        }
+        if (next && !next_here) { next_card = gpu_receive(*next); next_here = true; }
+        if (next && (!cur || k >= g_per_field || next->due <= Clock::now())) {
+            if (cur) { std::lock_guard<std::mutex> lk(g_mu); g_free.push_back(std::move(cur)); }
+            cur = std::move(next);
+            cur_card = next_card;
+            next_here = false;
+            g_last = &cur->ref;
+            // come late: leave out the pictures whose time is over
+            k = 0;
+            while (k < g_per_field - 1 && cur->due + field * (k + 1) / g_per_field < Clock::now()) { ++k; ++g_left_out; }
+        }
+        if (!cur) continue;
+        if (k >= g_per_field) { ++g_waited; continue; }      // the next field is not here yet: the last picture stays
+        if (cur_card) gpu_draw(*cur, (float)(k + 1) / (float)g_per_field);
+        show(*cur, cur_card);
+        Clock::time_point due = cur->due + field * k / g_per_field, t = Clock::now();
+        if (due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
+        SDL_GL_SwapWindow(g_win);
+        count_picture();
+        ++k;
+    }
+}
+
+// ---- the game's thread --------------------------------------------------------------------------
+void host_submit(const Frame& f, uint64_t now) {
+    if (!g_win) return;
+    if (g_quit) sat_stop("the window was closed");
+    std::unique_ptr<FieldPacket> p;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (!g_free.empty()) { p = std::move(g_free.back()); g_free.pop_back(); }
+    }
+    if (!p) p = std::make_unique<FieldPacket>();
+    field_fill(*p, f, g_scale);
+    Clock::time_point due = g_base + std::chrono::nanoseconds(now), t = Clock::now();
+    if (t > due + std::chrono::milliseconds(100)) { g_base += t - due; due = t; }   // behind: do not run to catch up
+    p->due = due;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        while (g_ready_fields.size() > 3) { g_free.push_back(std::move(g_ready_fields.front())); g_ready_fields.pop_front(); }
+        g_ready_fields.push_back(std::move(p));
+    }
+    g_cv.notify_one();
+    if (g_paced && due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
 }
 
 // ---- PNG, with stored (uncompressed) deflate blocks ---------------------------------------------

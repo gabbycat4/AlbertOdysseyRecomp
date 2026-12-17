@@ -22,6 +22,23 @@ uint64_t vdp1_draws();
 void vdp1_dump(FILE* f);                             // VRAM, the draw framebuffer, the registers
 bool vdp1_interp_field(bool compose);                // --interp: a frame in between for this field?
 void vdp1_interp_scroll(uint8_t* regs);              // ... and VDP2's scroll registers for it
+// The sprites of the frame VDP1 shows, one by one, each with its own pixels (for the pictures between fields).
+struct Sprite1 {
+    int x, y, w, h;                                 // on the screen, not clipped
+    int bw, bh;                                     // w, h
+    uint32_t off;                                   // its bw * bh framebuffer words in SpriteFrame::px, 0: nothing
+    uint16_t colr, pmod, srca, size;                // what it was drawn from
+    int cx0, cy0, cx1, cy1;                         // the clipping rectangle
+    bool mesh;
+};
+struct SpriteFrame {
+    std::vector<Sprite1> s;
+    std::vector<uint16_t> px;
+    const char* why = nullptr;                      // why they cannot be shown one by one
+    void clear() { s.clear(); px.clear(); why = nullptr; }
+};
+void vdp1_record_sprites(bool on);
+const SpriteFrame& vdp1_sprites();
 void vdp1_next_draw_keys(std::vector<uint64_t> keys); // --interp: what each command of the next draw is
 
 // ---- VDP2 (vdp2.cpp) --------------------------------------------------------------------
@@ -40,9 +57,8 @@ int vdp2_lines();                                    // 224, 240 or 256 (TVMD VR
 
 // ---- the host (host.cpp) ------------------------------------------------------------------
 bool host_open();                                    // the window (unless headless); false if it failed
-void host_prepare(const Frame& f);                   // the same field on the graphics card, if it can be (gpu.cpp)
-void host_present(const Frame& f);                   // show it, take the events
-void host_pace(uint64_t now);                        // wait until the host's clock has caught up
+void host_submit(const Frame& f, uint64_t now);      // the field, to the window's thread; waits for the host's clock
+void host_loop();                                    // the window's thread: shows the fields, takes the events
 bool host_wants_frame();                             // a window to show it in
 uint16_t host_pad();                                 // buttons held, smpc.cpp's bits
 void write_png(const std::string& path, const Frame& f);

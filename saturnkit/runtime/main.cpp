@@ -22,6 +22,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
+#include "video.h"
 
 int main(int argc, char** argv) {
     SaturnConfig cfg;
@@ -73,5 +75,11 @@ int main(int argc, char** argv) {
         }
     }
     if (cfg.cue.empty()) { std::fprintf(stderr, "saturn: --cue is required\n"); return 2; }
-    return saturn_main(cfg);
+    if (cfg.headless) return saturn_main(cfg);
+    // the window belongs to this thread, which shows the pictures at their own pace; the Saturn runs on another
+    g_cfg = cfg;
+    if (!host_open()) { std::fprintf(stderr, "saturn: no window\n"); return 2; }
+    std::thread([&cfg] { std::exit(saturn_main(cfg)); }).detach();
+    host_loop();
+    return 0;
 }

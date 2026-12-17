@@ -783,6 +783,23 @@ static void one_setup(GField& f, const Nbg* nbg, const Rbg& r) {
 }
 
 // vdp2_compose's set-up half; keep the two alike (gpu.cpp compares the pictures every field).
+// A line scroll table made of whole pixels (a map in perspective: 101, 102, 102, 103) as the curve it stands for:
+// the mean of nine lines, where they follow one another evenly; so the ground between the steps moves row by
+// row and not in jumps of a line.
+static void smooth(const int32_t* t, int lines, int32_t* out) {
+    const int R = 4;
+    auto at = [&](int y) { return y < 0 ? 2 * t[0] - t[-y] : y >= lines ? 2 * t[lines - 1] - t[2 * (lines - 1) - y] : t[y]; };
+    for (int y = 0; y < lines; ++y) {
+        bool even = true;
+        int64_t sum = 0;
+        for (int k = -R; k <= R; ++k) {
+            sum += at(y + k);
+            even = even && std::abs(at(y + k - 1) - 2 * at(y + k) + at(y + k + 1)) <= 0x102;
+        }
+        out[y] = even ? (int32_t)(sum / (2 * R + 1)) : t[y];
+    }
+}
+
 void vdp2_gpu_build(GField& f, int scale, bool fine) {
     const std::vector<RasterWrite>& rw = video_raster_writes();
     const uint8_t* start = video_field_regs();
@@ -793,7 +810,12 @@ void vdp2_gpu_build(GField& f, int scale, bool fine) {
     f.lines.assign((size_t)f.h * scale, GLine{});
     static Nbg nbg[4];
     static Rbg rbg;
-    auto setup = [&] { for (int n = 0; n < 4; ++n) setup_nbg(n, nbg[n]); setup_rbg(rbg); setup_windows(); one_setup(f, nbg, rbg); };
+    static int32_t soft[2][256];
+    auto setup = [&] {
+        for (int n = 0; n < 4; ++n) setup_nbg(n, nbg[n]);
+        for (int n = 0; n < 2; ++n)
+            if (fine && nbg[n].line) smooth(nbg[n].ly, std::min(f.h, 256), soft[n]);
+        setup_rbg(rbg); setup_windows(); one_setup(f, nbg, rbg); };
     for (uint32_t i = 0; i < 2048; ++i) { bool m; uint32_t c = cram(i, &m); f.cram[i] = c | (m ? 0x80000000u : 0); }
     std::memcpy(f.cram + 2048, g_vdp2_cram, sizeof g_vdp2_cram);
     setup();
@@ -830,12 +852,12 @@ void vdp2_gpu_build(GField& f, int scale, bool fine) {
             GLine m = l;
             for (int n = 0; n < 4; ++n) {
                 const Nbg& s = nbg[n];
-                if (!s.line) { m.n[n] = {s.sx, s.sy + y * s.dy, s.dx, 0}; continue; }
+                if (!s.line) { m.n[n] = {s.sx, s.sy + y * s.dy + (fine ? k * s.dy / scale : 0), s.dx, 0}; continue; }
                 auto mix = [&](const int32_t* t) {
                     int d = fine && y + 1 < f.h ? t[y + 1] - t[y] : 0;
                     return t[y] + (std::abs(d) < 64 * 256 ? d * k / scale : 0);
                 };
-                m.n[n] = {mix(s.lx), mix(s.ly), mix(s.ldx), 0};
+                m.n[n] = {mix(s.lx), mix(fine ? soft[n] : s.ly), mix(s.ldx), 0};
             }
             for (int i = 0; rbg.on && i < 2; ++i) {
                 RotParam& p = rbg.par[i];

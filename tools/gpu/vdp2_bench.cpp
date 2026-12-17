@@ -51,7 +51,7 @@ static GField g_f;
 #define GLF(X) X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLCREATESHADERPROC, glCreateShader) X(PFNGLSHADERSOURCEPROC, glShaderSource) \
     X(PFNGLCOMPILESHADERPROC, glCompileShader) X(PFNGLCREATEPROGRAMPROC, glCreateProgram) X(PFNGLATTACHSHADERPROC, glAttachShader) \
     X(PFNGLLINKPROGRAMPROC, glLinkProgram) X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
-    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLUNIFORM1IPROC, glUniform1i) X(PFNGLCREATEBUFFERSPROC, glCreateBuffers) \
+    X(PFNGLUSEPROGRAMPROC, glUseProgram) X(PFNGLUNIFORM1IPROC, glUniform1i) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLCREATEBUFFERSPROC, glCreateBuffers) \
     X(PFNGLNAMEDBUFFERDATAPROC, glNamedBufferData) X(PFNGLBINDBUFFERBASEPROC, glBindBufferBase) X(PFNGLCREATETEXTURESPROC, glCreateTextures) \
     X(PFNGLTEXTURESTORAGE2DPROC, glTextureStorage2D) X(PFNGLBINDIMAGETEXTUREPROC, glBindImageTexture) X(PFNGLDISPATCHCOMPUTEPROC, glDispatchCompute) \
     X(PFNGLMEMORYBARRIERPROC, glMemoryBarrier) X(PFNGLGETTEXTURESUBIMAGEPROC, glGetTextureSubImage) X(PFNGLGENQUERIESPROC, glGenQueries) \
@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     glGetProgramiv(prog, GL_LINK_STATUS, &ok);
     if (!ok) { char log[8192] = {}; glGetShaderInfoLog(sh, sizeof log, nullptr, log); std::fprintf(stderr, "%s\n", log); glGetProgramInfoLog(prog, sizeof log, nullptr, log); std::fprintf(stderr, "%s\n", log); return 1; }
     glUseProgram(prog);
+    glUniform1f(9, 1.0f);                       // RBG0 at its own place
     std::printf("shader compiled in %.0f ms\n", ms_since(tc));
     glCreateBuffers(5, g_buf);
     for (GLuint i = 0; i < 5; ++i) glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, g_buf[i]);

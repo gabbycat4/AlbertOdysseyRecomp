@@ -7,7 +7,11 @@ layout(rgba8, binding = 0) writeonly uniform image2D g_out;
 layout(location = 0) uniform int W;             // the game's picture
 layout(location = 1) uniform int H;
 layout(location = 2) uniform int S;             // output pixels for a game pixel, each way
-layout(location = 3) uniform int FINE;          // 1: line-scrolled and rotated layers sampled at every output pixel
+layout(location = 3) uniform int FINE;          // 1: the layers are sampled at every output pixel
+layout(location = 4) uniform int SPR;           // 1: the sprite layer is g_spr (output pixels), 0: VDP1's picture
+layout(location = 5) uniform ivec2 OFFS[4];     // added to NBG0-NBG3's scroll, 8 fraction bits
+layout(location = 9) uniform float RU;          // RBG0: the part of the way from rfrom to its lines' own values
+layout(r16ui, binding = 1) readonly uniform uimage2D g_spr;
 
 struct Chr {
     int on, opaque, bitmap, cell2x2, word1, cnsm, colors, supp, plane_w, plane_h;
@@ -33,11 +37,12 @@ layout(std430, binding = 1) readonly buffer B1 { uint cram[2048]; uint cram_raw[
 layout(std430, binding = 2) readonly buffer B2 { uint fb[]; };
 layout(std430, binding = 3) readonly buffer B3 { Setup su[]; };
 layout(std430, binding = 4) readonly buffer B4 { Line lines[]; };
+layout(std430, binding = 5) readonly buffer B5 { LineR rfrom[]; };
 
 struct Pix { uint rgb; int prio, ratio; bool cc, offs, offs_b, spr, scc, msb, direct; int dcc; };
 const Pix NONE = Pix(0u, 0, 0, false, false, false, false, false, false, false, 0);
-int si;                                         // this line's set-up
-int li;                                         // this line
+int si = 0;                                     // this line's set-up
+int li = 0;                                     // this line
 
 uint vb(uint a) { a &= 0x7FFFFu; return vram[a >> 2] >> ((a & 3u) * 8u) & 0xFFu; }
 uint vw(uint a) { a &= 0x7FFFEu; uint v = vram[a >> 2] >> ((a & 2u) * 8u); return (v & 0xFFu) << 8 | (v >> 8 & 0xFFu); }
@@ -114,8 +119,8 @@ bool cell_pixel(int c, int side, uint sx, uint sy, inout Pix p, int over_pn) {
 bool nbg_pixel(int n, int X, inout Pix p) {
     int c = n;
     int dx = lines[li].n[n].dx;
-    int fx = FINE != 0 && C.lined != 0 ? X * dx / S : (X / S) * dx;
-    uint sx = uint(lines[li].n[n].bx + fx) >> 8, sy = uint(lines[li].n[n].by) >> 8;
+    int fx = FINE != 0 ? X * dx / S : (X / S) * dx;
+    uint sx = uint(lines[li].n[n].bx + fx + OFFS[n].x) >> 8, sy = uint(lines[li].n[n].by + OFFS[n].y) >> 8;
     if (C.bitmap != 0) {
         p.spr = C.bm_spr != 0; p.scc = C.bm_scc != 0;
         return dot_at(c, uint(C.bm_addr), int(sx & uint(C.bm_w - 1)), int(sy & uint(C.bm_h - 1)), C.bm_w, uint(C.bm_pal), p);
@@ -138,6 +143,7 @@ uint coef_at(int i, int x) {
     if (w1) { uint t = coef_word(a); return (uint(sext(t << 6, 21)) & 0xFFFFFFu) | (t & 0x8000u) << 16; }
     return coef_word(a) << 16 | coef_word(a + 1u);
 }
+int part(int a, int b) { return RU >= 1.0 ? b : a + int(round(float(b - a) * RU)); }
 int mul16(int a, int b) { int hi, lo; imulExtended(a, b, hi, lo); return hi << 16 | int(uint(lo) >> 16); }
 
 bool rbg_pixel(int X, inout Pix p) {
@@ -149,8 +155,13 @@ bool rbg_pixel(int X, inout Pix p) {
     } else if (su[si].rot[sel].coef != 0) k = coef_at(sel, x);
 #define R su[si].rot[sel]
 #define L lines[li].r[sel]
+    int lxsp = L.xsp, lysp = L.ysp, lxp = L.xp, lyp = L.yp;
+    if (RU < 1.0) {
+        int q = li * 2 + sel;
+        lxsp = part(rfrom[q].xsp, lxsp); lysp = part(rfrom[q].ysp, lysp); lxp = part(rfrom[q].xp, lxp); lyp = part(rfrom[q].yp, lyp);
+    }
     int c = 4 + sel, kx = R.kx, ky = R.ky;
-    uint xp = uint(L.xp);
+    uint xp = uint(lxp);
     if (R.coef != 0) {
         if ((k >> 31) != 0u) return false;
         int v = sext(k, 24);
@@ -160,7 +171,7 @@ bool rbg_pixel(int X, inout Pix p) {
         else xp = uint(v) << 2;
     }
     int ax = FINE != 0 ? L.ldx * X / S : L.ldx * x, ay = FINE != 0 ? L.ldy * X / S : L.ldy * x;
-    uint ix = (xp + uint(mul16(kx, L.xsp + ax))) >> 10, iy = (uint(L.yp) + uint(mul16(ky, L.ysp + ay))) >> 10;
+    uint ix = (xp + uint(mul16(kx, lxsp + ax))) >> 10, iy = (uint(lyp) + uint(mul16(ky, lysp + ay))) >> 10;
     uint mw = C.bitmap != 0 ? uint(C.bm_w) : uint(C.plane_w) * 2048u, mh = C.bitmap != 0 ? uint(C.bm_h) : uint(C.plane_h) * 2048u;
     bool outside = false;
     if (R.over == 3) outside = ((ix | iy) & ~511u) != 0u;
@@ -237,7 +248,8 @@ void main() {
     if (!windowed(0, x)) {
         uint a = uint(y * 512 + x);
         Pix p = NONE;
-        if (sprite_pixel(fb[a >> 1] >> ((a & 1u) * 16u) & 0xFFFFu, p)) consider(p);
+        uint d = SPR != 0 ? imageLoad(g_spr, o).r : fb[a >> 1] >> ((a & 1u) * 16u) & 0xFFFFu;
+        if (sprite_pixel(d, p)) consider(p);
     }
     if (su[si].rbg_on != 0 && (su[si].rprio != 0 || (su[si].sfprmd >> 8 & 3) != 0) && !windowed(1, x)) {
         Pix p = NONE;
@@ -270,5 +282,43 @@ void main() {
         t = clamp(t + f, 0, 255);
     }
     imageStore(g_out, o, vec4(vec3(t) / 255.0, 1.0));
+}
+)GLSL";
+
+// The sprite layer for a picture between fields: every sprite's own pixels at its place there, in VDP1's order.
+static const char kSpriteVert[] = R"GLSL(#version 450 core
+struct Spr { float a[4]; float b[4]; int bw, bh, off, mesh; int cx0, cy0, cx1, cy1; };
+layout(std430, binding = 6) readonly buffer B6 { Spr spr[]; };
+layout(location = 0) uniform vec2 SIZE;         // the game's picture
+layout(location = 1) uniform float T;
+layout(location = 2) uniform int S;
+flat out int id;
+flat out vec4 rect;                             // in output pixels
+void main() {
+    id = gl_InstanceID;
+    vec4 a = vec4(spr[id].a[0], spr[id].a[1], spr[id].a[2], spr[id].a[3]), b = vec4(spr[id].b[0], spr[id].b[1], spr[id].b[2], spr[id].b[3]);
+    vec4 r = mix(a, b, T) * float(S);
+    rect = vec4(floor(r.xy + 0.5), max(floor(r.zw + 0.5), vec2(1.0)));
+    vec2 p = rect.xy + rect.zw * vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    gl_Position = vec4(p / (SIZE * float(S)) * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+static const char kSpriteFrag[] = R"GLSL(#version 450 core
+struct Spr { float a[4]; float b[4]; int bw, bh, off, mesh; int cx0, cy0, cx1, cy1; };
+layout(std430, binding = 6) readonly buffer B6 { Spr spr[]; };
+layout(std430, binding = 7) readonly buffer B7 { uint px[]; };
+layout(location = 2) uniform int S;
+flat in int id;
+flat in vec4 rect;
+layout(location = 0) out uint word;
+void main() {
+    ivec2 g = ivec2(gl_FragCoord.xy) / S;
+    if (g.x < spr[id].cx0 || g.y < spr[id].cy0 || g.x > spr[id].cx1 || g.y > spr[id].cy1) discard;
+    if (spr[id].mesh != 0 && ((g.x ^ g.y) & 1) != 0) discard;
+    ivec2 b = ivec2(spr[id].bw, spr[id].bh);
+    ivec2 u = clamp(ivec2((gl_FragCoord.xy - rect.xy) * vec2(b) / rect.zw), ivec2(0), b - 1);
+    uint i = uint(spr[id].off + u.y * b.x + u.x);
+    word = px[i >> 1] >> ((i & 1u) * 16u) & 0xFFFFu;
+    if (word == 0u) discard;
 }
 )GLSL";
