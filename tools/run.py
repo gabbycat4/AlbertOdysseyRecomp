@@ -22,7 +22,6 @@ Markdown tables, registers named by saturnkit.hw.
 import argparse
 import glob
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -32,7 +31,6 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 BUILD = os.path.join(ROOT, "build", "recomp-build")
 OUT = os.path.join(ROOT, "build", "run")
-MSYS = r"C:\msys64\mingw64\bin"
 
 # VBlanks (60 Hz): START in the prologue, START twice on the title
 SCRIPT = "1600:START,1608:,3600:START,3606:,3624:START,3630:"
@@ -80,8 +78,9 @@ def main():
     if not cue:
         sys.exit("no .cue in iso/")
     os.makedirs(OUT, exist_ok=True)
-    env = dict(os.environ, PATH=MSYS + os.pathsep + os.environ["PATH"])
-    exe = shutil.which("saturn", path=BUILD) or os.path.join(BUILD, "saturn.exe")
+    exe = os.path.join(BUILD, "saturn")
+    if not os.path.exists(exe):
+        sys.exit("no %s: build it first with python tools/recomp.py --build --test" % exe)
     cmd = [exe, "--cue", cue[0], "--out", OUT]
     if a.play:
         if a.input is not None:
@@ -96,7 +95,7 @@ def main():
             cmd += ["--input", script]
     if a.trace:
         cmd.append("--trace")
-    sys.exit(subprocess.run(cmd + a.rest, env=env).returncode)
+    sys.exit(subprocess.run(cmd + a.rest).returncode)
 
 
 if __name__ == "__main__":

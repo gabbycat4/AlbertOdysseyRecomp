@@ -11,7 +11,7 @@
    each module that runs alone (on its stack, or on what its pointer
    arguments point at), with MAIN loaded beside each overlay, into
    build/recomp/selftest.
-3. --build: CMake, Ninja and clang from MSYS2 into build/recomp-build.
+3. --build: CMake, Ninja and clang into build/recomp-build.
 4. --test: the self-test executable on every vectors file.
 
 Run from the repository root, after the disc has been extracted
@@ -29,7 +29,6 @@ sys.path.insert(0, ROOT)
 EXTRACT = os.path.join(ROOT, "build", "extract")
 OUT = os.path.join(ROOT, "build", "recomp")
 BUILD = os.path.join(ROOT, "build", "recomp-build")
-MSYS = r"C:\msys64\mingw64\bin"
 
 MAIN_BASE = 0x06010000
 OVERLAY_BASE = 0x06090000
@@ -66,18 +65,19 @@ def main():
                 argv += ["--image", img]
             selftest.main(argv)
     print("generated in %.0f s" % (time.time() - t0))
-    env = dict(os.environ, PATH=MSYS + os.pathsep + os.environ["PATH"])
-    tool = lambda x: shutil.which(x, path=env["PATH"])      # CreateProcess searches the parent's PATH
     if a.build:
+        missing = [x for x in ("cmake", "ninja", "clang", "clang++") if not shutil.which(x)]
+        if missing:
+            sys.exit("not installed: " + ", ".join(missing))
         t = time.time()
-        subprocess.run([tool("cmake"), "-S", OUT, "-B", BUILD, "-G", "Ninja", "-DCMAKE_CXX_COMPILER=clang++",
-                        "-DCMAKE_C_COMPILER=clang"], env=env, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([tool("ninja"), "-C", BUILD], env=env, check=True)
+        subprocess.run(["cmake", "-S", OUT, "-B", BUILD, "-G", "Ninja", "-DCMAKE_CXX_COMPILER=clang++",
+                        "-DCMAKE_C_COMPILER=clang"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["ninja", "-C", BUILD], check=True)
         print("built in %.0f s" % (time.time() - t))
     if a.test:
         names = ["optest"] + [s.split("=", 1)[0].lower() for s in all_specs]
         files = [os.path.join(OUT, "selftest", n + ".txt") for n in names]
-        r = subprocess.run([os.path.join(BUILD, "selftest.exe")] + [f for f in files if os.path.exists(f)], env=env)
+        r = subprocess.run([os.path.join(BUILD, "selftest")] + [f for f in files if os.path.exists(f)])
         sys.exit(r.returncode)
 
 
