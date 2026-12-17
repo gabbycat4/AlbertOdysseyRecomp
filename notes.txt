@@ -27,7 +27,7 @@ Step 5 RESULT (window2, user, 45 min, played to the town of Gigarl): "played pre
 PHASE 1
 WORLD MAP, "cannot save in the menu": the System Menu row is CURSOR: RESET / SAVE = whether the menu cursor remembers its place (A switches it, seen in the
        replay). It is not saving the game; the menu offers only LOAD SAVED GAME. The two saves looked at were made by walking up to something and pressing A.
-       Not compared with Beetle.
+       Confirmed by the user while playing: only the crystals save.
 WORLD MAP, "minor tearing": the picture moves every second field (30), but the window is given all 60 pictures (each one twice), so the display is not asked for
        less than 60. Every map picture is whole: the small differences inside a pair (500-2000 pixels) are the river's water animation, which runs at its own pace.
        So a tear would be made after the picture leaves the game (window / display), or what she sees is the 30 steps (each shown twice = a double edge while the
@@ -45,3 +45,14 @@ Step 6 RESULT (pace.log, user, fullscreen, 3 min 17 s): uneven pictures 13 of 11
        User: hard to tell better or worse, she sees the motion blur too well: what is left is the game's 30 steps a second (60 in towns) on a 240 Hz monitor.
 LATE SAVES (BKRAMSV.7z: a 64 KB dump with every byte doubled up with FF; taking every second byte gives the .bkr that bkr_to_backup.py reads): GADEL and FARGASTA4F,
        each tried without a window: both load and run. Converted file: build/latetest/backup.bin (slots 1 and 2), kept apart from saves/.
+PHASE 3, THE EXPERIMENT (WAY 1 of the plan: the graphics card composes the whole picture from the Saturn's own memory)
+       tools/gpu/vdp2.comp     vdp2.cpp's per-pixel half as an OpenGL 4.5 compute shader, rule for rule; the set-up half stays on the processor.
+       tools/gpu/vdp2_bench.cpp  compares it with vdp2_compose pixel for pixel and measures the time, without a window (EGL). Build: see its first lines / below.
+       Material: 60 fields (what vdp2_compose read: build/gpu/caps, ignored by git) from the two recordings and the two late saves: logos, title, towns, forest, text,
+       menus, battles, world map, Fargasta. 13 of them are black screens.
+       RESULT on a software OpenGL (no graphics card here): 47 of 47 shown fields exact, 0 wrong pixels; a shader broken on purpose is caught.
+       "4x fine": the world map's ground and clouds computed at every screen pixel: calmer, sharper horizon.
+       TIME ON THE RX 6600 (user, Dec 17, build/gpu/bench.log): 0 of 60 fields differ there too. Slowest field 0.46 ms at 4x fine, 0.91 ms at 6x, card busy. At a steady 240 a
+       second (the card clocks down, so it takes longer): card 0.98 ms, worst 1.01; processor 1.05, worst 1.35; all of it 2.24, worst 2.53 of 4.17 ms.
+       DECIDED: WAY 1. Not measured: the plasma PC's HD 7800 (budget 16.7 ms there).
+       The sprites come from VDP1's finished picture here; moving them one by one is the next question.
