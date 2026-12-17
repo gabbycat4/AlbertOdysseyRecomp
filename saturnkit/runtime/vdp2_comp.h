@@ -11,6 +11,7 @@ layout(location = 3) uniform int FINE;          // 1: the layers are sampled at 
 layout(location = 4) uniform int SPR;           // 1: the sprite layer is g_spr (output pixels), 0: VDP1's picture
 layout(location = 5) uniform ivec2 OFFS[4];     // added to NBG0-NBG3's scroll, 8 fraction bits
 layout(location = 9) uniform float RU;          // RBG0: the part of the way from rfrom to its lines' own values
+layout(location = 10) uniform ivec2 ROFF;       // added to RBG0's place, 10 fraction bits
 layout(r16ui, binding = 1) readonly uniform uimage2D g_spr;
 
 struct Chr {
@@ -155,7 +156,7 @@ bool rbg_pixel(int X, inout Pix p) {
     } else if (su[si].rot[sel].coef != 0) k = coef_at(sel, x);
 #define R su[si].rot[sel]
 #define L lines[li].r[sel]
-    int lxsp = L.xsp, lysp = L.ysp, lxp = L.xp, lyp = L.yp;
+    int lxsp = L.xsp, lysp = L.ysp, lxp = L.xp + ROFF.x, lyp = L.yp + ROFF.y;
     if (RU < 1.0) {
         int q = li * 2 + sel;
         lxsp = part(rfrom[q].xsp, lxsp); lysp = part(rfrom[q].ysp, lysp); lxp = part(rfrom[q].xp, lxp); lyp = part(rfrom[q].yp, lyp);
@@ -282,6 +283,28 @@ void main() {
         t = clamp(t + f, 0, 255);
     }
     imageStore(g_out, o, vec4(vec3(t) / 255.0, 1.0));
+}
+)GLSL";
+
+// Still softening: a share AMOUNT of the picture's 1-2-1 mean. On a display that holds every picture, one that moves
+// looks a little soft and the same one standing still razor sharp; this takes the jump out of it.
+static const char kSoftComp[] = R"GLSL(#version 450 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D g_in;
+layout(rgba8, binding = 0) writeonly uniform image2D g_out;
+layout(location = 0) uniform ivec2 SIZE;
+layout(location = 1) uniform float AMOUNT;
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (o.x >= SIZE.x || o.y >= SIZE.y) return;
+    vec3 sum = vec3(0.0), mid = vec3(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec3 c = texelFetch(g_in, clamp(o + ivec2(x, y), ivec2(0), SIZE - 1), 0).rgb;
+            sum += c * float((2 - abs(x)) * (2 - abs(y)));
+            if (x == 0 && y == 0) mid = c;
+        }
+    imageStore(g_out, o, vec4(mix(mid, sum / 16.0, AMOUNT), 1.0));
 }
 )GLSL";
 

@@ -86,5 +86,20 @@ Step 8 RESULT (window5.log, user, fullscreen, 7.5 min: Chestoria, world map, 2 b
        "The Inn door shakes" (her video shakingdoor.mp4): the door is a sprite, and in towns VDP1's picture is ONE FIELD AHEAD of the ground: at every start and stop it left its wall
        by 2 pixels for a field. On diagonals it also trembled by less than a pixel (whole pixels against a ground that moves 1.375).
 Step 9: glide.cpp: in towns the sprites of the field before go with this field's ground (g_held); a thing that stays within 1.05 pixels of its place while the ground scrolls by
-       parts of a pixel is shown standing (Axis::stands). Her walk replayed, the door's moves against its wall: 207 -> 1 (0.2 pixels). NOT YET SEEN IN THE WINDOW.
+       parts of a pixel is shown standing (Axis::stands). Her walk replayed, the door's moves against its wall: 207 -> 1 (0.2 pixels). User: "the door looked incredible" (window6.log: 62680 pictures, 0.07 % uneven, WRONG 0).
        The world map does not need it: sprites and ground step in the same field there. Other towns: to be watched.
+PHASE 4
+Step 10: SOFT CAMERA AND STILL SOFTENING.
+       glide.cpp Soft: the camera of Mystic Quest / Final Fantasy II (Dec 16 version, up to 12 pixels behind). Her walk: steps 0, 2, 2, 2 ... become 0.2, 0.4, 0.6 ...; stopping
+       the same way back. Every scroll screen by its own motion; sprites with the ground; what has left the real screen but not the shown one is kept (ghosts).
+       World map: the sprites go through the ground's own tilt (over_ground); the clouds move twice the ground's steps and a slow drift: they get twice its lag.
+       gpu.cpp: a share of the 1-2-1 mean of the finished picture, 40 % when still, 0 from 1 pixel a field on; changes by at most 6 % a field.
+       F7 = soft camera on / off; F8 = softening 0, 30, 40, 50 %. SATURNKIT_CAMERA=0, SATURNKIT_SOFTEN=0..100.
+       Measured here: ground still 2 output pixels in every picture while running; the door 2 moves in 4139 fields (under 0.8 px). 
+       RESULT (window7.log, user, 7.5 min): soft camera on + softening = her favourite, "incredible", the Inn sign readable; without the soft camera it is harsher. 108531 pictures, 0.1 % uneven, WRONG 0,
+       sound 0 times empty. (She names 40 %; the log says F8 was pressed once, at 57 s: the rest was played at 50 %. Ask again.) "A slight bounce when you come to a complete stop".
+Step 11: THE BOUNCE (softcamera.mp4, her session replayed): the camera ran past its goal and came back: 1.2 pixels on the world map, up to 6.3 in towns (braking with the slow walk's value from a
+       fast one), then trembled by 0.06 for ever. The evened motion could also end ahead of the real place. Now: the walk's own braking is kept to the end, the speed never goes past
+       the goal, evened motion trails (0 to 1.75 pixels) and is never ahead. Her stops that go back by more than 0.1 pixel: towns 19 of 37 -> 0, map 5 of 5 -> 0.
+       Eka on the map hops 2-4 pixels to her place when the walk starts or ends (the game's own): at most 0.5 pixel a field. NOT YET SEEN IN THE WINDOW.
+       To watch: the screen's edge while walking (the strip the game thinks has gone), battles and menus (they count as still = softened).

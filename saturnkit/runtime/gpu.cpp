@@ -29,7 +29,7 @@
     X(PFNGLTEXTUREPARAMETERIPROC, glTextureParameteri) X(PFNGLBINDIMAGETEXTUREPROC, glBindImageTexture) \
     X(PFNGLDISPATCHCOMPUTEPROC, glDispatchCompute) X(PFNGLMEMORYBARRIERPROC, glMemoryBarrier) \
     X(PFNGLGETTEXTURESUBIMAGEPROC, glGetTextureSubImage) X(PFNGLGETSHADERIVPROC, glGetShaderiv) X(PFNGLGETSTRINGPROC, glGetString) X(PFNGLGETERRORPROC, glGetError) \
-    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLUNIFORM2FPROC, glUniform2f) \
+    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) X(PFNGLUNIFORM1FPROC, glUniform1f) X(PFNGLUNIFORM2FPROC, glUniform2f) X(PFNGLUNIFORM2IPROC, glUniform2i) X(PFNGLBINDTEXTUREUNITPROC, glBindTextureUnit) \
     X(PFNGLUNIFORM2IVPROC, glUniform2iv) X(PFNGLCREATEVERTEXARRAYSPROC, glCreateVertexArrays) X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
     X(PFNGLCREATEFRAMEBUFFERSPROC, glCreateFramebuffers) X(PFNGLNAMEDFRAMEBUFFERTEXTUREPROC, glNamedFramebufferTexture) \
     X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) X(PFNGLCLEARBUFFERUIVPROC, glClearBufferuiv) X(PFNGLVIEWPORTPROC, glViewport) \
@@ -40,11 +40,12 @@ GPU_GL_FUNCS(GPU_GL_DEFINE)
 
 std::atomic<bool> g_gpu_on;
 static bool g_ready;
-static GLuint g_prog, g_sprite_prog, g_vao, g_fbo;
+static GLuint g_prog, g_soft_prog, g_soft_tex, g_sprite_prog, g_vao, g_fbo;
 static GLuint g_bank[2][8];                     // the buffers of two fields: the one shown, the next one arriving
 static int g_now;                               // ... the one received last
 static GLuint g_check_tex, g_show_tex, g_spr_tex;
 static int g_show_w, g_show_h;
+static bool g_softened;                         // the last picture is in g_soft_tex
 static uint64_t g_exact, g_wrong, g_off_fields;
 static std::vector<float> g_ms;                 // each field's time in gpu_receive
 static std::vector<float> g_draw_ms;            // ... and a picture's in gpu_draw (the processor's part)
@@ -85,7 +86,8 @@ bool gpu_open(void* (*proc)(const char*)) {
 #undef GPU_GL_LOAD
     g_prog = program({{GL_COMPUTE_SHADER, kVdp2Comp}});
     g_sprite_prog = program({{GL_VERTEX_SHADER, kSpriteVert}, {GL_FRAGMENT_SHADER, kSpriteFrag}});
-    if (!g_prog || !g_sprite_prog) return false;
+    g_soft_prog = program({{GL_COMPUTE_SHADER, kSoftComp}});
+    if (!g_prog || !g_sprite_prog || !g_soft_prog) return false;
     glCreateBuffers(8, g_bank[0]);
     glCreateBuffers(8, g_bank[1]);
     glCreateVertexArrays(1, &g_vao);
@@ -116,6 +118,7 @@ static void no_motion() {
     glUseProgram(g_prog);
     glUniform2iv(5, 4, zero);
     glUniform1f(9, 1.0f);
+    glUniform2i(10, 0, 0);
 }
 
 // what vdp2_compose read for this field, as tools/gpu/vdp2_bench takes it (the raster writes are not kept: 0)
@@ -178,10 +181,11 @@ void gpu_draw(const FieldPacket& p, float t) {
     Clock::time_point t0 = Clock::now();
     int w = p.show.w * p.scale, h = p.show.h * p.scale;
     if (w > g_show_w || h > g_show_h) {
-        if (g_show_tex) { glDeleteTextures(1, &g_show_tex); glDeleteTextures(1, &g_spr_tex); }
+        if (g_show_tex) { glDeleteTextures(1, &g_show_tex); glDeleteTextures(1, &g_spr_tex); glDeleteTextures(1, &g_soft_tex); }
         g_show_w = std::max(w, 352 * p.scale);
         g_show_h = std::max(h, 256 * p.scale);
         g_show_tex = make_texture(g_show_w, g_show_h);
+        g_soft_tex = make_texture(g_show_w, g_show_h);
         g_spr_tex = make_texture(g_show_w, g_show_h, GL_R16UI);
         glNamedFramebufferTexture(g_fbo, GL_COLOR_ATTACHMENT0, g_spr_tex, 0);
     }
@@ -210,13 +214,25 @@ void gpu_draw(const FieldPacket& p, float t) {
             for (int a = 0; a < 2; ++a) off[n * 2 + a] = (GLint)std::lround((p.nbg[n][a] + (p.nbg[n][a + 2] - p.nbg[n][a]) * t) * 256.0f);
         glUniform2iv(5, 4, off);
         if (!p.rot_from.empty()) glUniform1f(9, p.rot_u0 + (p.rot_u1 - p.rot_u0) * t);
+        glUniform2i(10, (GLint)std::lround((p.rot[0] + (p.rot[2] - p.rot[0]) * t) * 1024.0f), (GLint)std::lround((p.rot[1] + (p.rot[3] - p.rot[1]) * t) * 1024.0f));
     }
     compose(g_show_tex, p.show, p.scale, true, sprites);
+    const float soft = p.soften0 + (p.soften1 - p.soften0) * t;
+    g_softened = soft > 0.004f;
+    if (g_softened) {
+        glUseProgram(g_soft_prog);
+        glBindTextureUnit(0, g_show_tex);
+        glBindImageTexture(0, g_soft_tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+        glUniform2i(0, w, h);
+        glUniform1f(1, soft);
+        glDispatchCompute((GLuint)(w + 7) / 8, (GLuint)(h + 7) / 8, 1);
+        glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
+    }
     glFlush();
     g_draw_ms.push_back(ms_since(t0));
 }
 
-unsigned gpu_texture() { return g_show_tex; }
+unsigned gpu_texture() { return g_softened ? g_soft_tex : g_show_tex; }
 
 // asked for by the game's thread as the run ends: nothing of OpenGL here
 void gpu_report() {

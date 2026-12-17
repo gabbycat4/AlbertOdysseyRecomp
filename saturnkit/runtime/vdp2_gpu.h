@@ -61,6 +61,8 @@ struct FieldPacket {
     float nbg[4][4] = {};                       // NBG0-NBG3: x, y to add to the scroll at t = 0, at t = 1
     std::vector<GLineR> rot_from;               // RBG0's lines at u = 0 (empty: it does not move)
     float rot_u0 = 1, rot_u1 = 1;
+    float rot[4] = {};                          // ... or: x, y to add to RBG0's place at t = 0, at t = 1
+    float soften0 = 0, soften1 = 0;             // how much of the soft picture, at t = 0, at t = 1
     std::vector<uint8_t> raw;                   // what tools/gpu/vdp2_bench reads, for a field that differs
 };
 
@@ -68,6 +70,8 @@ struct FieldPacket {
 void field_fill(FieldPacket& p, const Frame& ref, int scale);   // the field vdp2_compose has just composed into ref
 void glide_field(FieldPacket& p, const SpriteFrame& sprites, uint64_t frame_changes);
 void glide_report();
+extern std::atomic<bool> g_soft_camera;          // the soft camera (F7; SATURNKIT_CAMERA=0)
+extern std::atomic<int> g_still_soften;          // still softening in % (F8; SATURNKIT_SOFTEN=0..100)
 extern std::atomic<bool> g_glide_on;                          // the switch (F10; SATURNKIT_GLIDE=0)
 
 // ---- gpu.cpp: the window's thread ----------------------------------------------------------------------

@@ -14,6 +14,7 @@
 //   keyboard  arrows, Enter START, Z X C = A B C, A S D = X Y Z, Q W = L R
 //   gamepad   d-pad or left stick, Start, south A, east B, right shoulder C,
 //             west X, north Y, left shoulder Z, triggers L and R
+// F7 switches the soft camera, F8 steps through the still softening.
 // F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
 // F10 switches the motion between the game's steps (glide.cpp).
 // F12 saves the picture (out/shot-VBLANK.png); F11 or Alt+Enter switches
@@ -112,6 +113,10 @@ bool host_open() {
     const char* gl = std::getenv("SATURNKIT_GLIDE");
     g_glide_on = !(gl && gl[0] == '0');
     sat_note("pictures: %d a second; motion between the game's steps %s (F10 switches)", g_per_field * 60, g_glide_on ? "ON" : "off");
+    const char *ca = std::getenv("SATURNKIT_CAMERA"), *so = std::getenv("SATURNKIT_SOFTEN");
+    g_soft_camera = !(ca && ca[0] == '0');
+    if (so) g_still_soften = std::clamp(std::atoi(so), 0, 100);
+    sat_note("soft camera %s (F7 switches), still softening %d%% (F8: 0, 30, 40, 50)", g_soft_camera ? "ON" : "off", (int)g_still_soften);
     vdp1_record_sprites(true);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glCreateFramebuffers(1, &g_fbo);
@@ -245,6 +250,15 @@ static void events() {
             if (e.key.scancode == SDL_SCANCODE_F9) {
                 g_gpu_on = !g_gpu_on;
                 sat_note("graphics card picture %s", g_gpu_on ? "ON" : "off");
+            }
+            if (e.key.scancode == SDL_SCANCODE_F7) {
+                g_soft_camera = !g_soft_camera;
+                sat_note("soft camera %s", g_soft_camera ? "ON" : "off");
+            }
+            if (e.key.scancode == SDL_SCANCODE_F8) {
+                const int now = g_still_soften;
+                g_still_soften = now < 30 ? 30 : now < 40 ? 40 : now < 50 ? 50 : 0;
+                sat_note("still softening %d%%", (int)g_still_soften);
             }
             if (e.key.scancode == SDL_SCANCODE_F10) {
                 g_glide_on = !g_glide_on;
