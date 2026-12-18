@@ -14,6 +14,9 @@
 //   keyboard  arrows, Enter START, Z X C = A B C, A S D = X Y Z, Q W = L R
 //   gamepad   d-pad or left stick, Start, south A, east B, right shoulder C,
 //             west X, north Y, left shoulder Z, triggers L and R
+// The Share button (SDL's "back") or Ctrl+M opens the comfort menu (comfort.cpp) and holds the game: its thread
+// waits in host_submit, and the time held is added to every picture's after that. The game's own time does not
+// notice: a recorded pad replays the same.
 // F7 switches the soft camera, F8 steps through the still softening.
 // F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
 // F10 switches the motion between the game's steps (glide.cpp).
@@ -29,6 +32,7 @@
 #include "sound.h"
 #include "video.h"
 #include "vdp2_gpu.h"
+#include "comfort.h"
 #include <SDL3/SDL.h>
 #include <GL/glcorearb.h>
 #include <algorithm>
@@ -76,6 +80,10 @@ static std::condition_variable g_cv;
 static std::deque<std::unique_ptr<FieldPacket>> g_ready_fields;
 static std::vector<std::unique_ptr<FieldPacket>> g_free;
 static uint64_t g_left_out, g_waited;
+// the comfort menu holds the game (both under g_mu; the window's thread writes them)
+static std::condition_variable g_hold_cv;
+static bool g_hold;
+static std::chrono::nanoseconds g_held{0};      // in all: a field due at T by the game's count is due at T + g_held
 
 bool host_wants_frame() { return g_win != nullptr; }
 uint16_t host_pad() { return g_buttons; }
@@ -107,15 +115,9 @@ bool host_open() {
     const char* driver = SDL_GetCurrentVideoDriver();
     sat_note("window: %s, display %.2f Hz, vsync %s (interval %d)", driver ? driver : "?",
              mode ? mode->refresh_rate : 0.0f, vsync ? "on" : "REFUSED", interval);
-    const char* pps = std::getenv("SATURNKIT_PPS");
-    double rate = pps ? std::atof(pps) : mode ? mode->refresh_rate : 60.0;
-    g_per_field = std::clamp((int)std::lround(rate / 59.94), 1, 4);
-    const char* gl = std::getenv("SATURNKIT_GLIDE");
-    g_glide_on = !(gl && gl[0] == '0');
+    comfort_start(mode ? mode->refresh_rate : 60.0);
+    g_per_field = comfort_pictures();
     sat_note("pictures: %d a second; motion between the game's steps %s (F10 switches)", g_per_field * 60, g_glide_on ? "ON" : "off");
-    const char *ca = std::getenv("SATURNKIT_CAMERA"), *so = std::getenv("SATURNKIT_SOFTEN");
-    g_soft_camera = !(ca && ca[0] == '0');
-    if (so) g_still_soften = std::clamp(std::atoi(so), 0, 100);
     sat_note("soft camera %s (F7 switches), still softening %d%% (F8: 0, 30, 40, 50)", g_soft_camera ? "ON" : "off", (int)g_still_soften);
     vdp1_record_sprites(true);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -128,7 +130,7 @@ bool host_open() {
 }
 
 // ---- sound ------------------------------------------------------------------------------------
-static SDL_AudioStream* g_audio;
+static std::atomic<SDL_AudioStream*> g_audio;
 static const int kLead = 2205, kMax = 11025;    // frames: 50 ms ahead, 250 ms at most
 static int g_underruns, g_dropped;
 
@@ -158,10 +160,11 @@ void host_audio_push(const int16_t* lr, int frames) {
 static uint64_t g_shown, g_uneven, g_late;
 static double g_longest_ms;
 static Clock::time_point g_last_swap;
+static bool g_resumed;                          // the menu was open since the last picture
 
 static void count_picture() {
     Clock::time_point t = Clock::now();
-    if (g_shown++) {
+    if (g_shown++ && !g_resumed) {
         double ms = std::chrono::duration<double, std::milli>(t - g_last_swap).count();
         double want = 16.68335 / g_per_field;
         if (std::fabs(ms - want) > 1.5) ++g_uneven;
@@ -169,6 +172,7 @@ static void count_picture() {
         g_longest_ms = std::max(g_longest_ms, ms);
     }
     g_last_swap = t;
+    g_resumed = false;
 }
 
 void host_audio_report() {
@@ -186,7 +190,39 @@ enum : uint16_t {
     B_C = 0x0200, B_B = 0x0100, B_R = 0x0080, B_X = 0x0040, B_Y = 0x0020, B_Z = 0x0010, B_L = 0x0008,
 };
 
-static void read_pad() {
+static Clock::time_point g_hold_from;
+static uint16_t g_mute;                         // held as the menu closed: the game sees them once they are pressed again
+static bool g_menu_changed;                     // a setting: the held picture is drawn again
+static int g_k;                                 // the pictures of the shown field that are done
+
+static void menu_open() {
+    comfort_open();
+    g_buttons = 0;
+    g_hold_from = Clock::now();
+    if (!g_paced) return;                       // --realtime: the host's clock is the game's, nothing can be held
+    { std::lock_guard<std::mutex> lk(g_mu); g_hold = true; }
+    if (g_audio) SDL_PauseAudioStreamDevice(g_audio);
+}
+
+static void menu_closed(uint16_t pad) {
+    g_mute = pad;
+    g_menu_changed = false;
+    const int n = comfort_pictures();
+    if (n != g_per_field) {
+        g_k = g_per_field = n;                  // the shown field is done; the next is shown at the new rate
+        sat_note("pictures: %d a second", n * 60);
+    }
+    g_resumed = true;
+    const Clock::duration open = Clock::now() - g_hold_from;
+    if (g_paced) {
+        { std::lock_guard<std::mutex> lk(g_mu); g_held += open; g_hold = false; }
+        g_hold_cv.notify_all();
+        if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
+    }
+    sat_note("comfort menu: was open for %.1f s", std::chrono::duration<double>(open).count());
+}
+
+static void read_pad(bool menu_key) {
     uint16_t b = 0;
     const bool* k = SDL_GetKeyboardState(nullptr);
     bool alt = SDL_GetModState() & SDL_KMOD_ALT;
@@ -217,7 +253,14 @@ static void read_pad() {
     }
     if ((b & (B_LEFT | B_RIGHT)) == (B_LEFT | B_RIGHT)) b &= (uint16_t)~(B_LEFT | B_RIGHT);   // not on a real pad
     if ((b & (B_UP | B_DOWN)) == (B_UP | B_DOWN)) b &= (uint16_t)~(B_UP | B_DOWN);
-    g_buttons = b;
+    if (comfort_is_open()) {
+        if (menu_key) comfort_close();
+        else if (comfort_nav(b, SDL_GetTicks())) g_menu_changed = true;
+        if (comfort_is_open()) return;
+        menu_closed(b);
+    } else if (menu_key) { menu_open(); return; }
+    g_mute &= b;
+    g_buttons = b & (uint16_t)~g_mute;
 }
 
 static void save_shot() {
@@ -229,11 +272,13 @@ static void save_shot() {
 }
 
 static void events() {
+    bool menu_key = false;
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
         case SDL_EVENT_QUIT:
-            g_quit = true;                      // the game's thread ends the run
+            { std::lock_guard<std::mutex> lk(g_mu); g_quit = true; }   // the game's thread ends the run
+            g_hold_cv.notify_all();
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!g_pad) {
@@ -244,8 +289,13 @@ static void events() {
         case SDL_EVENT_GAMEPAD_REMOVED:
             if (g_pad && SDL_GetGamepadID(g_pad) == e.gdevice.which) { SDL_CloseGamepad(g_pad); g_pad = nullptr; }
             break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) menu_key = true;
+            break;
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
+            if (e.key.scancode == SDL_SCANCODE_M && (e.key.mod & SDL_KMOD_CTRL)) menu_key = true;
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE && comfort_is_open()) menu_key = true;
             if (e.key.scancode == SDL_SCANCODE_F12) save_shot();
             if (e.key.scancode == SDL_SCANCODE_F9) {
                 g_gpu_on = !g_gpu_on;
@@ -266,10 +316,11 @@ static void events() {
             }
             if (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)))
                 SDL_SetWindowFullscreen(g_win, !(SDL_GetWindowFlags(g_win) & SDL_WINDOW_FULLSCREEN));
+            if (comfort_is_open()) comfort_sync();
             break;
         }
     }
-    read_pad();
+    read_pad(menu_key);
 }
 
 // ---- the window's thread ------------------------------------------------------------------------
@@ -304,14 +355,47 @@ static void show(const FieldPacket& p, bool card) {
     g_scale = std::clamp(std::max((sh + f.h - 1) / f.h, (sw + f.w - 1) / f.w), 1, 8);
 }
 
+// the menu's panel, over the middle of the picture just put into the window
+static void show_panel() {
+    static GLuint tex, fbo;
+    static uint32_t drawn;
+    int w, h, ww = 0, wh = 0;
+    uint32_t version;
+    const uint32_t* px = comfort_panel(&w, &h, &version);
+    if (!tex) {
+        glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+        glTextureStorage2D(tex, 1, GL_RGBA8, w, h);
+        glCreateFramebuffers(1, &fbo);
+        glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, tex, 0);
+    }
+    if (drawn != version) glTextureSubImage2D(tex, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, px);
+    drawn = version;
+    SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
+    const int sw = std::min(ww, wh * 4 / 3), k = std::max(1, sw * 7 / 10 / w);   // whole sizes: even letters
+    const int x = (ww - w * k) / 2, y = (wh - h * k) / 2;
+    glBlitNamedFramebuffer(fbo, 0, 0, 0, w, h, x, y + h * k, x + w * k, y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
 void host_loop() {
     const auto field = std::chrono::nanoseconds(16683350);
     using Packet = std::unique_ptr<FieldPacket>;
     Packet cur, next;
     bool cur_card = false, next_card = false, next_here = false;   // shown by the card; next: received
-    int k = 0;                                  // the pictures of cur shown so far
+    int& k = g_k;                               // the pictures of cur shown so far
     for (;;) {
         events();
+        if (cur && g_paced && comfort_is_open()) {      // the game is held: the same picture, the panel over it
+            if (g_menu_changed && cur_card && k > 0) {
+                cur->soften0 = cur->soften1 = (float)g_still_soften / 100.0f;   // seen at once
+                gpu_draw(*cur, (float)k / (float)g_per_field);
+            }
+            g_menu_changed = false;
+            show(*cur, cur_card);
+            show_panel();
+            SDL_GL_SwapWindow(g_win);
+            SDL_Delay(8);
+            continue;
+        }
         if (!next) {
             std::unique_lock<std::mutex> lk(g_mu);
             // with pictures of cur left to show there is no need to wait
@@ -319,7 +403,7 @@ void host_loop() {
             if (!g_ready_fields.empty()) { next = std::move(g_ready_fields.front()); g_ready_fields.pop_front(); }
         }
         if (next && !next_here) { next_card = gpu_receive(*next); next_here = true; }
-        if (next && (!cur || k >= g_per_field || next->due <= Clock::now())) {
+        if (next && (!cur || k >= g_per_field || next->due + g_held <= Clock::now())) {
             if (cur) { std::lock_guard<std::mutex> lk(g_mu); g_free.push_back(std::move(cur)); }
             cur = std::move(next);
             cur_card = next_card;
@@ -327,13 +411,14 @@ void host_loop() {
             g_last = &cur->ref;
             // come late: leave out the pictures whose time is over
             k = 0;
-            while (k < g_per_field - 1 && cur->due + field * (k + 1) / g_per_field < Clock::now()) { ++k; ++g_left_out; }
+            while (k < g_per_field - 1 && cur->due + g_held + field * (k + 1) / g_per_field < Clock::now()) { ++k; ++g_left_out; }
         }
         if (!cur) continue;
         if (k >= g_per_field) { ++g_waited; continue; }      // the next field is not here yet: the last picture stays
         if (cur_card) gpu_draw(*cur, (float)(k + 1) / (float)g_per_field);
         show(*cur, cur_card);
-        Clock::time_point due = cur->due + field * k / g_per_field, t = Clock::now();
+        if (comfort_is_open()) show_panel();
+        Clock::time_point due = cur->due + g_held + field * k / g_per_field, t = Clock::now();
         if (due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
         SDL_GL_SwapWindow(g_win);
         count_picture();
@@ -342,8 +427,15 @@ void host_loop() {
 }
 
 // ---- the game's thread --------------------------------------------------------------------------
+static std::chrono::nanoseconds wait_while_held() {
+    std::unique_lock<std::mutex> lk(g_mu);
+    g_hold_cv.wait(lk, [] { return !g_hold || g_quit; });
+    return g_held;
+}
+
 void host_submit(const Frame& f, uint64_t now) {
     if (!g_win) return;
+    const std::chrono::nanoseconds held = wait_while_held();
     if (g_quit) sat_stop("the window was closed");
     std::unique_ptr<FieldPacket> p;
     {
@@ -352,7 +444,7 @@ void host_submit(const Frame& f, uint64_t now) {
     }
     if (!p) p = std::make_unique<FieldPacket>();
     field_fill(*p, f, g_scale);
-    Clock::time_point due = g_base + std::chrono::nanoseconds(now), t = Clock::now();
+    Clock::time_point due = g_base + std::chrono::nanoseconds(now), t = Clock::now() - held;
     if (t > due + std::chrono::milliseconds(100)) { g_base += t - due; due = t; }   // behind: do not run to catch up
     p->due = due;
     {
@@ -361,7 +453,11 @@ void host_submit(const Frame& f, uint64_t now) {
         g_ready_fields.push_back(std::move(p));
     }
     g_cv.notify_one();
-    if (g_paced && due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
+    while (g_paced && !g_quit) {                // until its time; again if the menu was opened meanwhile
+        const Clock::time_point until = due + wait_while_held(), here = Clock::now();
+        if (until <= here) break;
+        SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(until - here).count());
+    }
 }
 
 // ---- PNG, with stored (uncompressed) deflate blocks ---------------------------------------------

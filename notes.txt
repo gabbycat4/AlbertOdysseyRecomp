@@ -105,3 +105,12 @@ Step 11: THE BOUNCE (softcamera.mp4, her session replayed): the camera ran past 
        To watch: the screen's edge while walking (the strip the game thinks has gone), battles and menus (they count as still = softened).
 Step 11 RESULT (window8.log, user, 4.5 min, all of it at 40 %): committed (4c5496a), "a fantastic night". 54390 pictures, 10 uneven (0.02 %), 1 late, longest 8.8 ms, WRONG 0, sound 0 times empty.
        Wishes, in her order: Comfort menu, then faster battles, then smoother battles. Flashes and shakes: not needed, nothing bad seen. Townspeople: fine as they are.
+Dec 18 2026, PLAYED (play.log, user, fullscreen, 32.5 min, one save in slot 3 at 760 s): 468347 pictures, 338 uneven (0.07 %), 105 late, 152 left out, longest 58.5 ms, WRONG 0, sound 0 times empty.
+       The longest is one field that took 55.7 ms to be sent and checked; why is not known. The last battle (1776 s) ended at the logos, not in the town: not looked at.
+THE COMFORT MENU (step A)
+Step 12: saturnkit/runtime/comfort.cpp (new) + host.cpp. Share or Ctrl+M opens it (user's choice: Share alone), Circle / START / Esc / Share / Ctrl+M closes it. The F-keys stay: they
+       are shown in the menu but not kept. Rows: Screen, Pictures a second, Camera, Still softening, Smooth motion. All of them at once, kept in saves/comfort.ini.
+       The game is held: its thread waits in host_submit, the time held (g_held) is added to every due time. Sound device paused. What is held on the pad as the menu closes
+       does not reach the game until pressed again. Font: font8x8_basic (public domain), not the SNES menu's file (its licence is noncommercial).
+       TESTED without the user, in a window on a software OpenGL: her session of today, 95 s, menu opened 3 times against never: sound of the whole run and 5 pictures identical.
+       Window closed while held: ends normally. NOT TESTED: the real Share button, 240 Hz on the card, how the sound stops and comes back.

@@ -118,7 +118,8 @@ python tools/run.py --play            # the game in a window
 
 Keys (in `saturnkit/runtime/host.cpp`): the arrows, Enter for START,
 Z X C for A B C, A S D for X Y Z, Q W for L R; F11 fullscreen, F12 a
-picture. A gamepad works too. Each game is recorded to
+picture. A gamepad works too. Share (Back) or Ctrl+M opens the comfort
+menu: screen, pictures a second, camera, softening, motion. Each game is recorded to
 `build/run/play-DATE-TIME.txt`; `python tools/run.py --input @that-file`
 plays it again, headless.
 
