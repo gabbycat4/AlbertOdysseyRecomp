@@ -53,6 +53,9 @@ extern SH2Context* g_cpu;           // the CPU running now
 int  saturn_main(const SaturnConfig& cfg);
 uint64_t sat_now();                 // ns since power-on (virtual or host)
 uint64_t sat_vblanks();
+uint64_t sat_played();              // the player's time: sat_now() less what faster battles have gained
+int sat_speed();                    // 1, or 2 or 3 in a battle: the game's time against the player's
+void machine_vblank();
 void sat_trace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void sat_note(const char* fmt, ...) __attribute__((format(printf, 1, 2)));   // always printed
 [[noreturn]] void sat_fatal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -103,6 +106,7 @@ void scu_dsp_write(uint32_t off, uint32_t v);
 uint32_t smpc_read(uint32_t off);
 void smpc_write(uint32_t off, uint32_t v);
 void smpc_tick();
+int smpc_speed(int host);                          // the battle speed to use: the script's, else the host's (recorded)
 void smpc_input_script(const std::string& spec);   // "VBLANK:BUTTON+BUTTON,..."
 void smpc_set_area(char symbol);                   // the disc's first area symbol (J T U B K A E L)
 

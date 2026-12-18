@@ -69,9 +69,11 @@ struct FieldPacket {
 // ---- glide.cpp: where everything was and is, from the field's state ----------------------------------
 void field_fill(FieldPacket& p, const Frame& ref, int scale);   // the field vdp2_compose has just composed into ref
 void glide_field(FieldPacket& p, const SpriteFrame& sprites, uint64_t frame_changes);
+void glide_skip(const SpriteFrame& sprites);     // faster battles: a field that is not shown
 void glide_report();
 extern std::atomic<bool> g_soft_camera;          // the soft camera (F7; SATURNKIT_CAMERA=0)
 extern std::atomic<int> g_still_soften;          // still softening in % (F8; SATURNKIT_SOFTEN=0..100)
+extern std::atomic<int> g_battle_speed;          // 1-3 (machine.cpp; the comfort menu)
 extern std::atomic<bool> g_glide_on;                          // the switch (F10; SATURNKIT_GLIDE=0)
 
 // ---- gpu.cpp: the window's thread ----------------------------------------------------------------------

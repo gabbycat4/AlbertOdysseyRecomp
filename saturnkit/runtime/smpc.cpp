@@ -22,6 +22,8 @@
 #include "video.h"
 #include <cstdio>
 #include <ctime>
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -38,6 +40,7 @@ static uint16_t g_script_pressed;         // what the script holds now
 // byte 2 R X Y Z L.
 static std::vector<std::pair<uint64_t, uint16_t>> g_script;
 static size_t g_script_pos;
+static std::vector<std::pair<uint64_t, int>> g_speeds;   // "VBLANK:SPEED3": the battle speed from there on
 
 static const struct { const char* name; uint16_t bit; } kButtons[] = {
     {"RIGHT", 0x8000}, {"LEFT", 0x4000}, {"DOWN", 0x2000}, {"UP", 0x1000}, {"START", 0x0800},
@@ -76,6 +79,10 @@ void smpc_input_script(const std::string& given) {
         i = j == std::string::npos ? spec.size() : j + 1;
         size_t colon = item.find(':');
         if (colon == std::string::npos) sat_fatal("--input: %s is not VBLANK:BUTTONS", item.c_str());
+        if (!item.compare(colon + 1, 5, "SPEED")) {
+            g_speeds.push_back({std::stoull(item.substr(0, colon)), std::clamp(std::atoi(item.c_str() + colon + 6), 1, 3)});
+            continue;
+        }
         g_script.push_back({std::stoull(item.substr(0, colon)), buttons(item.substr(colon + 1))});
     }
 }
@@ -116,15 +123,28 @@ static uint64_t g_host_vblank = ~0ull;
 static uint16_t g_host_pressed;
 static FILE* g_record;
 
-static void record_host(uint64_t vblank, uint16_t pressed) {
+static void record(uint64_t vblank, const std::string& what) {
     if (g_cfg.record_input.empty()) return;
     if (!g_record && !(g_record = std::fopen(g_cfg.record_input.c_str(), "w")))
         sat_fatal("--record-input: cannot write %s", g_cfg.record_input.c_str());
+    std::fprintf(g_record, "%llu:%s,", (unsigned long long)vblank, what.c_str());
+    std::fflush(g_record);
+}
+static void record_host(uint64_t vblank, uint16_t pressed) {
     std::string names;
     for (auto& k : kButtons)
         if (pressed & k.bit) names += (names.empty() ? "" : "+") + std::string(k.name);
-    std::fprintf(g_record, "%llu:%s,", (unsigned long long)vblank, names.c_str());
-    std::fflush(g_record);
+    record(vblank, names);
+}
+
+static int g_speed_seen = 1;                    // as the recording has it
+int smpc_speed(int host) {
+    int v = std::clamp(host, 1, 3);
+    for (auto& s : g_speeds)
+        if (s.first <= sat_vblanks()) v = s.second;
+    if (v != g_speed_seen) record(sat_vblanks(), "SPEED" + std::to_string(v));
+    g_speed_seen = v;
+    return v;
 }
 
 // port 1's pad now, active low: byte 1 RIGHT LEFT DOWN UP START A C B, byte 2 R X Y Z L 1 1 1
@@ -250,6 +270,7 @@ void smpc_state_loaded(const std::string& path) {
     g_host_vblank = ~0ull;
     g_host_pressed = 0;
     g_script_pressed = 0;
+    g_speed_seen = 1;
     for (g_script_pos = 0; g_script_pos < g_script.size() && g_script[g_script_pos].first <= sat_vblanks(); ++g_script_pos)
         g_script_pressed = g_script[g_script_pos].second;
     if (g_cfg.record_input.empty()) return;

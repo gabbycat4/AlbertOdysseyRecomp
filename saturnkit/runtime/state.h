@@ -10,6 +10,7 @@ struct StateIO {
     std::vector<uint8_t> b;
     size_t at = 0;
     bool load = false;
+    uint32_t version = 0;                       // of the state being read or written
     const char* bad = nullptr;                  // loading: the part that does not fit
     void raw(void* p, size_t n) {
         if (!load) { b.insert(b.end(), (uint8_t*)p, (uint8_t*)p + n); return; }

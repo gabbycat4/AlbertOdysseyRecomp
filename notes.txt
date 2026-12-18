@@ -134,3 +134,13 @@ Step 14: THE DUNGEON DOOR (Shakingdoorsavestate.mp4, her F5 beside the door and 
           (IN STEP), in some rooms it changes from field to field. Step 9's "always one behind" was right only for the first. Now every frame knows (SpriteFrame::early) and glide.cpp shows
           the list that belongs to the ground's step; where that step was never drawn, the middle of the two.
        MEASURED on her recordings, trembles before -> after: this door 8 -> 0, Inn door 0 -> 0, the start of the game 5 -> 1, another dungeon room 0 -> 0.
+Step 14 RESULT (door1.log, user, committed 332a66c): "it worked perfectly". WRONG 0, 33 uneven of 27471, sound 0 times empty.
+FASTER BATTLES (step B)
+Step 15: comfort menu, Battle speed: Normal / 2x / 3x, only while the BATTLE overlay runs (machine.cpp, kFast). The game's time runs 2 or 3 times as fast as the player's (sat_played); the window
+       and the sound chip with its 68000 keep the player's. So music, sounds and voices keep their speed and pitch (battle music comes from the sound chip, not the CD). One field of 2 or 3
+       is shown, still 60 fields / 240 pictures a second; motion may be 2 or 3 times 16 pixels before it counts as a cut.
+       The game waits for the sound chip to take each command, a little longer at 3x; the fight does not wait for voices. The dice fall differently (they do anyway).
+       The recording has the speed as VBLANK:SPEED3. Headless: --battle-speed 3. States are version 2 now; version 1 (all made before) still loads.
+       MEASURED on her first battle after Chestoria: 64 s of game, about 21 s at 3x, won properly. Replay of a 3x recording and a state loaded in a 3x battle: sound and pictures identical.
+       At Normal every overlay of her session at the same millisecond as before; self-test 15517 vectors, 0 failures.
+       TO WATCH: cursor repeat in the battle menus (3 times as fast when a direction is held), time a field on her PC, many sounds on top of each other.

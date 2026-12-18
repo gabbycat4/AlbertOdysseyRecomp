@@ -118,6 +118,12 @@ void sh2_activate(const SH2Module* m) {
     std::fprintf(stderr, "saturnkit: more than %d modules active\n", kSlots);
 }
 
+bool sh2_is_active(const SH2Module* m) {
+    for (const SH2Module* a : g_active)
+        if (a == m) return true;
+    return false;
+}
+
 bool sh2_is_landing(uint32_t pc) {
     for (const SH2Module* m : g_active)
         if (m)

@@ -9,7 +9,7 @@
 // 0x000000-0x0FFFFF (512 KB, mirrored), the SCSP's registers at 0x100000.
 // Its interrupts are the SCSP's, autovectored, at the level SCILV gives.
 //
-// Time is the machine's (virtual unless --realtime): at each of the master's
+// Time is the player's (sat_played: in faster battles the game's runs ahead of it; virtual unless --realtime): at each of the master's
 // polls, sound_tick makes the samples due since the last one, and between
 // two samples the 68000 runs 256 cycles. The SH-2 and the 68000 meet at
 // the poll's grain (about 100 us), which is how a driver's handshake sees
@@ -114,7 +114,7 @@ void sound_power(bool on) {
 }
 
 void sound_tick() {
-    uint64_t due = sat_now() * 441 / 10000000;   // samples at 44 100 Hz
+    uint64_t due = sat_played() * 441 / 10000000;   // samples at 44 100 Hz
     while (g_samples < due) {
         if (g_on) {
             g_debt += 256;

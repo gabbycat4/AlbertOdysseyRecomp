@@ -211,6 +211,7 @@ extern const int g_sh2_nmodules;
 const SH2Module* sh2_module(const char* name);
 const SH2Module* sh2_identify(uint32_t base);     // the module whose image is in memory at base
 void    sh2_activate(const SH2Module* m);          // replaces any active module it overlaps
+bool    sh2_is_active(const SH2Module* m);
 SH2Func sh2_resume_lookup(uint32_t place);          // a function to enter for a place of a state (SH2Module::resume)
 SH2Func sh2_lookup(uint32_t addr);                  // nullptr if not an entry of an active module
 void    sh2_call_unknown(SH2Context& c, uint32_t addr);   // services: not an entry (the BIOS...)

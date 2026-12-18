@@ -26,7 +26,9 @@
 #include <cstdlib>
 
 std::atomic<bool> g_glide_on{true};
-static const double kCut = 16, kEven = 1.01, kMaxLag = 1.75;
+static const double kStep = 16, kEven = 1.01, kMaxLag = 1.75;
+
+static double g_cut = kStep;                       // faster battles: a picture is 2 or 3 of the game's fields
 
 struct Axis {
     double lag = 0, from = 0;                    // shown - real: at the end of this field, at its beginning
@@ -166,7 +168,7 @@ static bool layer_move(const GField& f, int n, double& mx, double& my) {
         else if (x != dx || v != dy) return false;
     }
     mx = dx / 256.0; my = dy / 256.0;
-    return std::fabs(mx) <= kCut && std::fabs(my) <= kCut;
+    return std::fabs(mx) <= g_cut && std::fabs(my) <= g_cut;
 }
 
 static bool same_rot(const std::vector<GLineR>& a, const std::vector<GLineR>& b) {
@@ -273,6 +275,7 @@ static void forget() {
 }
 
 void glide_forget() { forget(); }
+void glide_skip(const SpriteFrame& sprites) { g_held = sprites; }
 
 static void match(const SpriteFrame& f, bool ground, double camx, double camy, int P, int sw, int sh) {
     auto part = [](double v) { return std::fabs(v - std::round(v)) > 0.01; };
@@ -292,7 +295,7 @@ static void match(const SpriteFrame& f, bool ground, double camx, double camy, i
             foot(a, ax, ay); foot(b, bx, by);
             ax += g_things[k].rx; ay += g_things[k].ry;
             double d = std::max(std::fabs(bx - ax + camx), std::fabs(by - ay + camy));
-            if (d <= kCut) pairs.push_back({d + (a.srca != b.srca ? 2.0 : 0.0) + std::fabs((double)i - (double)k) * 0.01, i, k});
+            if (d <= g_cut) pairs.push_back({d + (a.srca != b.srca ? 2.0 : 0.0) + std::fabs((double)i - (double)k) * 0.01, i, k});
         }
     std::sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) { return a.d < b.d; });
     std::vector<int> of(f.s.size(), -1);
@@ -343,7 +346,7 @@ static void middle(const SpriteFrame& a, const SpriteFrame& b, SpriteFrame& out)
     out = b;
     std::vector<bool> used(a.s.size(), false);
     for (Sprite1& s : out.s) {
-        int best = (int)kCut + 1;
+        int best = (int)kStep + 1;
         size_t at = 0;
         for (size_t k = 0; k < a.s.size(); ++k) {
             const Sprite1& o = a.s[k];
@@ -351,7 +354,7 @@ static void middle(const SpriteFrame& a, const SpriteFrame& b, SpriteFrame& out)
             const int d = std::max(std::abs(o.x - s.x), std::abs(o.y - s.y));
             if (d < best) { best = d; at = k; }
         }
-        if (best > (int)kCut) continue;
+        if (best > (int)kStep) continue;
         used[at] = true;
         const Sprite1& o = a.s[at];
         s.x = (s.x + o.x) >> 1;
@@ -361,6 +364,7 @@ static void middle(const SpriteFrame& a, const SpriteFrame& b, SpriteFrame& out)
 
 void glide_field(FieldPacket& p, const SpriteFrame& sprites, uint64_t changes) {
     ++g_fieldno;
+    g_cut = kStep * sat_speed();
     if (changes != g_changes) {
         g_gap = (int)std::clamp<uint64_t>(g_fieldno - g_change_field, 1, 4);
         g_changes = changes;

@@ -8,7 +8,7 @@
 // enters those functions again, outermost first, each at its place (emit.py: c.resume, sh2_resume).
 //
 // The places are the game's own addresses, not the program's: a state made by one build loads in the next, as
-// long as kVersion and the parts stay the same. Change a part: change kVersion.
+// long as the parts stay the same. Change a part: raise kVersion and read the old ones too (StateIO::version).
 //
 // Saved and loaded only at a loop of the master's with no interrupt running. The slave, if it runs, has to be where
 // it waits for work; loading boots it again up to that place, then puts the state back over what the boot did. The in-game saves (backup.bin) are not part of a state.
@@ -21,7 +21,7 @@
 #include <utility>
 #include <algorithm>
 
-static const uint32_t kVersion = 1;
+static const uint32_t kVersion = 2;                // 2: the player's time (machine.cpp); 1 is still read
 static std::atomic<int> g_ask;                   // 0 nothing, 1 save, 2 load
 static std::mutex g_mu;
 static std::string g_path, g_news;
@@ -83,7 +83,7 @@ static bool write_file(const std::string& path, const std::vector<uint8_t>& b) {
     return ok;
 }
 
-static const char* read_file(const std::string& path, std::vector<uint8_t>& b) {
+static const char* read_file(const std::string& path, std::vector<uint8_t>& b, uint32_t& version) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return "there is none";
     char m[8];
@@ -91,8 +91,9 @@ static const char* read_file(const std::string& path, std::vector<uint8_t>& b) {
     const char* why = nullptr;
     if (std::fread(m, 1, 8, f) != 8 || std::memcmp(m, "SATSTATE", 8) || std::fread(h, 1, sizeof h, f) != sizeof h || h[1] > 64u << 20)
         why = "not a state";
-    else if (h[0] != kVersion) why = "made by another version";
+    else if (h[0] < 1 || h[0] > kVersion) why = "made by another version";
     else {
+        version = h[0];
         b.resize(h[1]);
         if (std::fread(b.data(), 1, b.size(), f) != b.size() || sh2_crc32(b.data(), b.size()) != h[2]) why = "damaged";
     }
@@ -113,6 +114,7 @@ void state_at(SH2Context& c, uint32_t at) {
     g_ask = 0;
     if (!load) {
         StateIO s;
+        s.version = kVersion;
         s.b.reserve(6u << 20);
         g_at = at;
         all(s);
@@ -121,10 +123,11 @@ void state_at(SH2Context& c, uint32_t at) {
     }
     g_loading = StateIO{};
     g_loading.load = true;
-    if (const char* why = read_file(path, g_loading.b)) { news(std::string("State not loaded: ") + why); return; }
+    if (const char* why = read_file(path, g_loading.b, g_loading.version)) { news(std::string("State not loaded: ") + why); return; }
     g_loading_path = path;
     if (state_slave_waits()) {                   // the game as it was, for a load that was not meant
         StateIO s;
+        s.version = kVersion;
         g_at = at;
         all(s);
         write_file(g_cfg.out + "/state-undo.sav", s.b);
@@ -151,14 +154,14 @@ static SH2Func place(uint32_t r) {
 }
 
 void state_apply() {
-    const uint64_t from = sat_now();
+    const uint64_t from = sat_played();
     all(g_loading);
     if (!g_loading.bad && state_slave_boot()) { g_loading.at = 0; all(g_loading); }
     if (g_loading.bad) sat_fatal("state: %s does not fit", g_loading.bad);
     g_loading.b = {};
     g_next = 0;
     glide_forget();
-    host_time_moved(from, sat_now());
+    host_time_moved(from, sat_played());
     smpc_state_loaded(g_loading_path);
     news("State loaded");
     g_master.resume = g_master.depth ? g_sh2_open[0] : g_at | 1;

@@ -58,8 +58,8 @@ static const uint8_t kFont[95][8] = {
     {0x07,0x0C,0x0C,0x38,0x0C,0x0C,0x07,0x00}, {0x6E,0x3B,0x00,0x00,0x00,0x00,0x00,0x00},
 };
 
-enum { kW = 320, kH = 262 };
-enum { SCREEN, PICTURES, CAMERA, SOFTEN, MOTION, SLOT, SAVE, LOAD, ROWS };
+enum { kW = 320, kH = 281 };
+enum { SCREEN, PICTURES, CAMERA, SOFTEN, MOTION, BATTLE, SLOT, SAVE, LOAD, ROWS };
 struct Row { const char *label, *key; int n; const char* names[6]; int usual; const char* help; };
 static const Row kRows[ROWS] = {
     {"Screen", "Screen", 2, {"Monitor", "TV 60 Hz"}, 0, "TV: 60 pictures, no softening."},
@@ -67,6 +67,7 @@ static const Row kRows[ROWS] = {
     {"Camera", "Camera", 2, {"Instant", "Soft"}, 1, "Soft: starts and stops gently."},
     {"Still softening", "StillSoftening", 4, {"Off", "30 %", "40 %", "50 %"}, 2, "Softer while nothing moves."},
     {"Smooth motion", "SmoothMotion", 2, {"Off", "On"}, 1, "Motion between the game's steps."},
+    {"Battle speed", "BattleSpeed", 3, {"Normal", "2x", "3x"}, 0, "Battles only. The music stays normal."},
     {"State", "StateSlot", 6, {"1", "2", "3", "4", "5", "undo"}, 0, "undo: the game before the last load."},
     {"Save state", "", 0, {}, 0, "Not your crystal saves: they stay."},
     {"Load state", "", 0, {}, 0, "Back to the state chosen above."},
@@ -93,6 +94,7 @@ static void apply(int row) {
     if (row == CAMERA) g_soft_camera = g_val[CAMERA] != 0;
     if (row == SOFTEN || row == SCREEN) g_still_soften = g_val[SCREEN] ? 0 : kSoften[g_val[SOFTEN]];
     if (row == MOTION) g_glide_on = g_val[MOTION] != 0;
+    if (row == BATTLE) g_battle_speed = g_val[BATTLE] + 1;
 }
 static std::string slot_file(int slot) { return g_cfg.out + "/state-" + kRows[SLOT].names[slot] + ".sav"; }
 static std::string slot_date(int slot) {
@@ -196,10 +198,10 @@ static void draw() {
         text(158, y, v, why ? kDim : g_val[i] == kRows[i].usual ? kUsual : kOther);
     }
     std::string help = kRows[g_sel].help ? kRows[g_sel].help : "This display has room for " + std::to_string(g_display * 60) + ".";
-    text(14, 206, help, kText);
-    if (g_save_failed) text(14, 218, "Could not save: this time only.", 0xFFFF6B6B);
-    text(14, 232, "Up/Down choose, Left/Right change", kQuiet);
-    text(14, 245, "Circle, Share or Ctrl+M closes", kQuiet);
+    text(14, 225, help, kText);
+    if (g_save_failed) text(14, 237, "Could not save: this time only.", 0xFFFF6B6B);
+    text(14, 251, "Up/Down choose, Left/Right change", kQuiet);
+    text(14, 264, "Circle, Share or Ctrl+M closes", kQuiet);
     ++g_version;
 }
 

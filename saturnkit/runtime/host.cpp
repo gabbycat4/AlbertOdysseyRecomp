@@ -459,6 +459,7 @@ void host_submit(const Frame& f, uint64_t now) {
         if (!g_free.empty()) { p = std::move(g_free.back()); g_free.pop_back(); }
     }
     if (!p) p = std::make_unique<FieldPacket>();
+    now -= sat_now() - sat_played();            // the player's time
     field_fill(*p, f, g_scale);
     Clock::time_point due = g_base + std::chrono::nanoseconds(now), t = Clock::now() - held;
     if (t > due + std::chrono::milliseconds(100)) { g_base += t - due; due = t; }   // behind: do not run to catch up

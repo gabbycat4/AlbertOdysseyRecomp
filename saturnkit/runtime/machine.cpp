@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -56,6 +57,24 @@ struct RunStop {};
 struct SlaveReset {};
 
 static uint64_t g_vtime;                        // virtual ns
+// Faster battles: while the overlay kFast runs, the game's time passes at 2 or 3 times the player's. The player's
+// time is what the window and the sound chip (with its 68000) keep to, so music and sounds stay as they are.
+static const char kFast[] = "BATTLE";
+std::atomic<int> g_battle_speed{1};             // as chosen (the comfort menu)
+static int g_speed = 1;                         // now
+static uint64_t g_behind6;                      // the game's time less the player's, in sixths of a ns
+uint64_t sat_played() { return g_cfg.realtime ? sat_now() : g_vtime - g_behind6 / 6; }
+int sat_speed() { return g_speed; }
+static void time_to(uint64_t t) {
+    g_behind6 += (t - g_vtime) * (uint64_t)(6 - 6 / g_speed);
+    g_vtime = t;
+}
+// once a field: the speed chosen, as the pad's script or recording has it (smpc.cpp)
+void machine_vblank() {
+    const int chosen = smpc_speed(g_battle_speed);
+    const SH2Module* m = sh2_module(kFast);
+    g_speed = g_cfg.realtime || !m || !sh2_is_active(m) ? 1 : chosen;
+}
 static std::chrono::steady_clock::time_point g_t0;
 static int g_starts;
 static int g_overlays;
@@ -315,7 +334,7 @@ void master_poll_devices() {
 // (otherwise a poll spans more than a line, and HBlanks raised twice are taken once).
 static bool advance(SH2Context& c, uint64_t until) {
     if (scu_mask() >> IRQ_HBLANK_IN & 1) {
-        g_vtime = until;
+        time_to(until);
         master_poll_devices();
         const bool taken = scu_deliver(c);
         video_interrupts_taken();
@@ -323,7 +342,7 @@ static bool advance(SH2Context& c, uint64_t until) {
     }
     bool any = false;
     while (g_vtime < until) {
-        g_vtime = std::min(until, video_next_line(g_vtime));
+        time_to(std::min(until, video_next_line(g_vtime)));
         master_poll_devices();
         any |= scu_deliver(c);
         video_interrupts_taken();
@@ -381,6 +400,9 @@ void machine_state(StateIO& s) {
     s.v(g_vtime, c.r, c.t, c.s, c.q, c.m, c.imask, c.gbr, c.vbr, c.mach, c.macl, c.pr, c.pc, c.budget, c.depth);
     if (s.load && c.depth > SH2_OPEN) { s.bad = "the open calls"; return; }
     for (uint32_t i = 0; i < c.depth; ++i) s.v(g_sh2_open[i]);
+    if (s.version >= 2) s.v(g_behind6, g_speed);
+    else { g_behind6 = 0; g_speed = 1; }
+    if (s.load && (g_speed < 1 || g_speed > 3)) { s.bad = "the speed"; return; }
     bool on = g_slave_on;
     s.v(on);
     if (s.load) g_want_slave = on;
