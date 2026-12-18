@@ -39,6 +39,7 @@ GPU_GL_FUNCS(GPU_GL_DEFINE)
 #undef GPU_GL_DEFINE
 
 std::atomic<bool> g_gpu_on;
+std::atomic<bool> g_calm_map{true};
 static bool g_ready;
 static GLuint g_prog, g_soft_prog, g_soft_tex, g_sprite_prog, g_vao, g_fbo;
 static GLuint g_bank[2][8];                     // the buffers of two fields: the one shown, the next one arriving
@@ -109,7 +110,7 @@ static void compose(GLuint tex, const GField& f, int scale, bool fine, bool spri
     glUseProgram(g_prog);
     glBindImageTexture(0, tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     if (sprites) glBindImageTexture(1, g_spr_tex, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R16UI);
-    glUniform1i(0, f.w); glUniform1i(1, f.h); glUniform1i(2, scale); glUniform1i(3, fine); glUniform1i(4, sprites);
+    glUniform1i(0, f.w); glUniform1i(1, f.h); glUniform1i(2, scale); glUniform1i(3, fine); glUniform1i(11, g_calm_map); glUniform1i(4, sprites);
     glDispatchCompute((GLuint)(f.w * scale + 7) / 8, (GLuint)(f.h * scale + 7) / 8, 1);
     glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 }

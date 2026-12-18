@@ -160,3 +160,9 @@ Step 17: comfort menu, Random battles: Normal / Half / A third / None. saturnkit
        MEASURED, walks from one place with other dice: dungeon 11 / 16 / 24 s until a battle (3-4 s of each before the walk starts; 26, 26, 16 walks), world map 9 / 17 / 29 s (12 each), None: none.
        Normal: overlays and sound of 193 s the same as before. The recording has it as VBLANK:FEW2. Story battles do not pass here.
        Fewer battles = less experience and gold: the party stays weaker. Offered to the user: more experience and gold a battle to make up for it.
+Step 17 RESULT (user, committed 4d178af): "worked perfectly". More experience and gold: NOT wanted (who wants more battles uses the switch).
+THE FAR GROUND OF THE WORLD MAP (step E)
+Step 18: vdp2_comp.h: a layer drawn line by line gets the mean of the map's pixels under a screen pixel, each by how much of it is covered (FF2's filter). F6 = on / off.
+       MEASURED FIRST: at 5x a screen pixel covers 0.84 map pixels at the horizon, 0.07 at the bottom: nothing of the map is skipped, unlike FF2's airship. So there is little to win:
+       change from picture to picture 1.06 -> 0.97 at the horizon, 1.93 -> 1.80 below it, the same near Pike. Hardly visible even at 4x magnification. More detail is not in the game's map.
+       Checked: map, dungeon, battle: WRONG 0.

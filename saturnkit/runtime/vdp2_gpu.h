@@ -84,4 +84,5 @@ bool gpu_receive(FieldPacket& p);                // sent and checked against p.r
 void gpu_draw(const FieldPacket& p, float t);    // the received field's picture, into gpu_texture()
 unsigned gpu_texture();                          // from (0, 0), w * scale by h * scale
 void gpu_report();
+extern std::atomic<bool> g_calm_map;             // the map in perspective: the mean of what is under a pixel (F6)
 extern std::atomic<bool> g_gpu_on;                            // the switch (F9; SATURNKIT_GPU=0)

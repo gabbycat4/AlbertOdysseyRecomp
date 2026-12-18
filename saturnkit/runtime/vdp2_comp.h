@@ -12,6 +12,7 @@ layout(location = 4) uniform int SPR;           // 1: the sprite layer is g_spr 
 layout(location = 5) uniform ivec2 OFFS[4];     // added to NBG0-NBG3's scroll, 8 fraction bits
 layout(location = 9) uniform float RU;          // RBG0: the part of the way from rfrom to its lines' own values
 layout(location = 10) uniform ivec2 ROFF;       // added to RBG0's place, 10 fraction bits
+layout(location = 11) uniform int AREA;         // 1: a layer drawn line by line (the map in perspective): the mean under a pixel
 layout(r16ui, binding = 1) readonly uniform uimage2D g_spr;
 
 struct Chr {
@@ -117,17 +118,46 @@ bool cell_pixel(int c, int side, uint sx, uint sy, inout Pix p, int over_pn) {
     return dot_at(c, base, int(px & 7u), int(py & 7u), 8, pal, p);
 }
 
-bool nbg_pixel(int n, int X, inout Pix p) {
+bool nbg_at(int n, uint sx, uint sy, inout Pix p) {
     int c = n;
-    int dx = lines[li].n[n].dx;
-    int fx = FINE != 0 ? X * dx / S : (X / S) * dx;
-    uint sx = uint(lines[li].n[n].bx + fx + OFFS[n].x) >> 8, sy = uint(lines[li].n[n].by + OFFS[n].y) >> 8;
     if (C.bitmap != 0) {
         p.spr = C.bm_spr != 0; p.scc = C.bm_scc != 0;
         return dot_at(c, uint(C.bm_addr), int(sx & uint(C.bm_w - 1)), int(sy & uint(C.bm_h - 1)), C.bm_w, uint(C.bm_pal), p);
     }
     uint pw = uint(C.plane_w) * 512u, ph = uint(C.plane_h) * 512u;
     return cell_pixel(c, 2, sx & (pw * 2u - 1u), sy & (ph * 2u - 1u), p, -1);
+}
+
+bool nbg_pixel(int n, int X, inout Pix p) {
+    int dx = lines[li].n[n].dx;
+    int fx = FINE != 0 ? X * dx / S : (X / S) * dx;
+    int x0 = lines[li].n[n].bx + fx + OFFS[n].x, y0 = lines[li].n[n].by + OFFS[n].y;
+    if (AREA == 0 || FINE == 0 || su[si].chr[n].lined == 0) return nbg_at(n, uint(x0) >> 8, uint(y0) >> 8, p);
+    // The ground in perspective: the mean of the map's pixels under this one, each by how much of it is covered.
+    // One of them alone makes far rows 1 or 2 pixels high by turns, others with every step: they sparkle.
+    int w = (X + 1) * dx / S - fx, to = li + 1 < H * S ? li + 1 : li, h = lines[to].n[n].by - lines[to == li ? li - 1 : li].n[n].by;
+    if (w < 1 || w > 1024 || h < 1 || h > 1024) return nbg_at(n, uint(x0) >> 8, uint(y0) >> 8, p);
+    w = min(w, 768); h = min(h, 768);
+    vec3 sum = vec3(0.0);
+    int drawn = 0, best = 0;
+    for (int ya = y0; ya < y0 + h; ) {
+        int yb = min(y0 + h, (ya & ~255) + 256);
+        for (int xa = x0; xa < x0 + w; ) {
+            int xb = min(x0 + w, (xa & ~255) + 256), part = (xb - xa) * (yb - ya);
+            Pix q = NONE;
+            if (nbg_at(n, uint(xa) >> 8, uint(ya) >> 8, q)) {
+                sum += float(part) * vec3(q.rgb >> 16 & 0xFFu, q.rgb >> 8 & 0xFFu, q.rgb & 0xFFu);
+                drawn += part;
+                if (part > best) { best = part; p = q; }
+            }
+            xa = xb;
+        }
+        ya = yb;
+    }
+    if (drawn * 2 < w * h) return false;
+    uvec3 m = uvec3(sum / float(drawn) + 0.5);
+    p.rgb = m.x << 16 | m.y << 8 | m.z;
+    return true;
 }
 
 uint coef_word(uint w) {

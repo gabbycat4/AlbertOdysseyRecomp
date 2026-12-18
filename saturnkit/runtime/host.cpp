@@ -18,6 +18,7 @@
 // waits in host_submit, and the time held is added to every picture's after that. The game's own time does not
 // notice: a recorded pad replays the same.
 // F5 saves a state into the slot chosen in the menu.
+// F6 switches the calm far ground of the world map (the mean under a pixel, vdp2_comp.h).
 // F7 switches the soft camera, F8 steps through the still softening.
 // F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
 // F10 switches the motion between the game's steps (glide.cpp).
@@ -300,6 +301,10 @@ static void events() {
             if (e.key.scancode == SDL_SCANCODE_ESCAPE && comfort_is_open()) menu_key = true;
             if (e.key.scancode == SDL_SCANCODE_F5 && !comfort_is_open()) comfort_quick_save();
             if (e.key.scancode == SDL_SCANCODE_F12) save_shot();
+            if (e.key.scancode == SDL_SCANCODE_F6) {
+                g_calm_map = !g_calm_map;
+                sat_note("calm far ground on the map %s", g_calm_map ? "ON" : "off");
+            }
             if (e.key.scancode == SDL_SCANCODE_F9) {
                 g_gpu_on = !g_gpu_on;
                 sat_note("graphics card picture %s", g_gpu_on ? "ON" : "off");
