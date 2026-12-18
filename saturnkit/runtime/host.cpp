@@ -100,7 +100,7 @@ bool host_open() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     int s = std::max(1, g_cfg.scale);
-    g_win = SDL_CreateWindow("saturnkit", 320 * s, 240 * s, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+    g_win = SDL_CreateWindow(std::getenv("SATURNKIT_TITLE") ? std::getenv("SATURNKIT_TITLE") : "saturnkit", 320 * s, 240 * s, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
                              SDL_WINDOW_HIGH_PIXEL_DENSITY | (g_cfg.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (!g_win) { sat_note("SDL: %s", SDL_GetError()); return false; }
     if (!SDL_GL_CreateContext(g_win)) { sat_note("SDL: no OpenGL 4.5 context: %s", SDL_GetError()); return false; }
@@ -173,6 +173,14 @@ static void count_picture() {
         if (std::fabs(ms - want) > 1.5) ++g_uneven;
         if (ms > want * 1.5 + 1) ++g_late;
         g_longest_ms = std::max(g_longest_ms, ms);
+        // SATURNKIT_FRAME_CSV=FILE: every picture's time since the one before (the Plasma Test Runner)
+        static FILE* csv = [] {
+            const char* e = std::getenv("SATURNKIT_FRAME_CSV");
+            FILE* f = e ? std::fopen(e, "w") : nullptr;
+            if (f) std::fputs("picture,ms,wanted_ms\n", f);
+            return f;
+        }();
+        if (csv) { std::fprintf(csv, "%llu,%.3f,%.3f\n", (unsigned long long)g_shown, ms, want); if (g_shown % 600 == 0) std::fflush(csv); }
     }
     g_last_swap = t;
     g_resumed = false;
@@ -180,6 +188,7 @@ static void count_picture() {
 
 void host_audio_report() {
     if (g_win) { gpu_report(); glide_report(); }
+    std::fflush(nullptr);               // the timing file: the program ends with _Exit
     if (g_win) std::fprintf(stderr, "  pictures: %llu shown, %llu more than 1.5 ms uneven, %llu late (over %.1f ms), longest %.1f ms, %llu left out; %s\n",
                             (unsigned long long)g_shown, (unsigned long long)g_uneven, (unsigned long long)g_late, 16.68335 / g_per_field * 1.5 + 1, g_longest_ms,
                             (unsigned long long)g_left_out,

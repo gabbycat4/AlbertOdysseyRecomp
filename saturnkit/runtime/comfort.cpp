@@ -5,7 +5,7 @@
 // What is chosen is kept in DIR/comfort.ini (DIR: --out; saves/ for real play), one "Key = Value" a line.
 //
 // The rows set the switches the F-keys set (vdp2_gpu.h). An F-key is for trying things: it is shown here, but
-// not kept. The environment (SATURNKIT_PPS, _CAMERA, _SOFTEN, _GLIDE) wins over the file for that run.
+// not kept. The environment (SATURNKIT_SCREEN=monitor|tv, _PPS, _CAMERA, _SOFTEN, _GLIDE) wins over the file for that run.
 // Save states (state.cpp): DIR/state-1.sav to state-5.sav, saved and loaded with A; both close the menu, the game does it
 // as it goes on. Before a load the game as it was goes to state-undo.sav: slot "undo" brings it back.
 // Grey: the row does nothing as the others are set now, and the cursor steps over it.
@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <sys/stat.h>
 #include <string>
@@ -155,7 +156,9 @@ static bool save() {                              // beside it first: a full dis
 void comfort_start(double display_hz) {
     g_display = std::clamp((int)std::lround(display_hz / 59.94), 1, 4);
     load();
-    for (int i = 0; i < ROWS; ++i) { g_val[i] = g_kept[i]; apply(i); }
+    for (int i = 0; i < ROWS; ++i) g_val[i] = g_kept[i];
+    if (const char* e = std::getenv("SATURNKIT_SCREEN")) g_val[SCREEN] = !std::strncmp(e, "tv", 2);
+    for (int i = 0; i < ROWS; ++i) apply(i);
     std::string line;
     for (int i = 0; i < SLOT; ++i) line += std::string(i ? ", " : "") + kRows[i].key + " " + kRows[i].names[g_val[i]];
     sat_note("comfort menu (Share or Ctrl+M): %s", line.c_str());

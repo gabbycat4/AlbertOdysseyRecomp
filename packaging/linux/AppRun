@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# AppImage entry point for Albert Odyssey - Easy on the Eyes.
+#
+# Everything of the player's is in ~/.local/share/AlbertOdysseyEyeComfort, wherever the .AppImage file is:
+#   disc.cfg        where your disc image (.cue) is        saves/    in-game saves, save states, the comfort menu
+#   backups/        the in-game saves as they were at the last 20 starts     last-run.log
+# First start: asks for the .cue and checks it. Another disc: start with --choose-disc, or give the .cue.
+# ALBERT_DATA_DIR=/folder: another folder. ALBERT_WINDOW=1: in a window. ALBERT_RECORD=1: record the pad (for bug reports).
+HERE="$(dirname "$(readlink -f "$0")")"
+DATA="${ALBERT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/AlbertOdysseyEyeComfort}"
+TITLE="Albert Odyssey - Easy on the Eyes"
+mkdir -p "$DATA/saves" "$DATA/backups" || { echo "cannot create $DATA" >&2; exit 1; }
+
+tell() {
+    echo "$1" >&2
+    if command -v zenity >/dev/null; then zenity --error --no-markup --title "$TITLE" --width 460 --text "$1" 2>/dev/null
+    elif command -v kdialog >/dev/null; then kdialog --title "$TITLE" --error "$1" 2>/dev/null; fi
+}
+pick() {
+    if command -v kdialog >/dev/null && [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+        kdialog --title "$TITLE: choose your disc image (.cue)" --getopenfilename "$HOME" "*.cue *.CUE" 2>/dev/null
+    elif command -v zenity >/dev/null; then
+        zenity --file-selection --title "$TITLE: choose your disc image (.cue)" --file-filter "Disc image (.cue) | *.cue *.CUE" 2>/dev/null
+    elif command -v kdialog >/dev/null; then
+        kdialog --title "$TITLE: choose your disc image (.cue)" --getopenfilename "$HOME" "*.cue *.CUE" 2>/dev/null
+    else
+        tell "Install zenity or kdialog, or start the game with the path of your .cue file behind it."
+    fi
+}
+# The disc names itself in its first sector: product number and version.
+right_disc() {
+    local cue="$1" track head
+    [ -f "$cue" ] || return 1
+    track=$(sed -n 's/^[[:space:]]*FILE[[:space:]]*"\([^"]*\)".*/\1/p' "$cue" | head -n 1)
+    [[ "$track" == /* ]] || track="$(dirname "$cue")/$track"
+    [ -f "$track" ] || { tell "The disc image is not complete: $(basename "$track") is missing beside $(basename "$cue")."; return 1; }
+    head=$(head -c 512 "$track" | tr -c '[:print:]' ' ')
+    if [[ "$head" != *"T-12705H"* ]]; then tell "This is not Albert Odyssey: Legend of Eldean (USA)."; return 1; fi
+    if [[ "$head" != *"V1.100"* ]]; then
+        tell "This is another version of Albert Odyssey. The game needs the USA disc, version 1.100 (the later printing, often marked RE)."; return 1
+    fi
+}
+
+cue=""
+choose=0
+args=()
+for a in "$@"; do
+    case "$a" in
+        --choose-disc) choose=1 ;;
+        *.cue|*.CUE) cue="$(readlink -f "$a")" ;;
+        *) args+=("$a") ;;
+    esac
+done
+[ -n "$cue" ] || [ "$choose" = 1 ] || cue=$(cat "$DATA/disc.cfg" 2>/dev/null)
+until [ -n "$cue" ] && right_disc "$cue"; do
+    cue=$(pick)
+    [ -n "$cue" ] || { echo "no disc chosen" >&2; exit 1; }
+done
+printf '%s\n' "$cue" > "$DATA/disc.cfg"
+
+# the in-game saves, kept as they were at this start
+if [ -f "$DATA/saves/backup.bin" ]; then
+    newest=$(ls -t "$DATA/backups"/backup-*.bin 2>/dev/null | head -n 1)
+    if [ -z "$newest" ] || ! cmp -s "$newest" "$DATA/saves/backup.bin"; then
+        cp -p "$DATA/saves/backup.bin" "$DATA/backups/backup-$(date +%Y%m%d-%H%M%S).bin"
+        ls -t "$DATA/backups"/backup-*.bin | tail -n +21 | while read -r old; do rm -f "$old"; done
+    fi
+fi
+
+mode=(--fullscreen)
+[ "${ALBERT_WINDOW:-0}" = 1 ] && mode=(--scale 4)
+[ "${ALBERT_RECORD:-0}" = 1 ] && mode+=(--record-input "$DATA/saves/play-$(date +%Y%m%d-%H%M%S).txt")
+export SATURNKIT_TITLE="$TITLE"
+[ -f "$DATA/last-run.log" ] && mv -f "$DATA/last-run.log" "$DATA/last-run.before.log"
+LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    "$HERE/usr/bin/AlbertOdysseyRecomp" --cue "$cue" --out "$DATA/saves" "${mode[@]}" "${args[@]}" 2>&1 | tee "$DATA/last-run.log"
+code=${PIPESTATUS[0]}
+[ "$code" = 0 ] || tell "The game stopped with an error ($code). The end of $DATA/last-run.log:
+
+$(tail -n 6 "$DATA/last-run.log" | cut -c1-300)"
+exit "$code"

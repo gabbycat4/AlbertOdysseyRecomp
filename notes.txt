@@ -166,3 +166,9 @@ Step 18: vdp2_comp.h: a layer drawn line by line gets the mean of the map's pixe
        MEASURED FIRST: at 5x a screen pixel covers 0.84 map pixels at the horizon, 0.07 at the bottom: nothing of the map is skipped, unlike FF2's airship. So there is little to win:
        change from picture to picture 1.06 -> 0.97 at the horizon, 1.93 -> 1.80 below it, the same near Pike. Hardly visible even at 4x magnification. More detail is not in the game's map.
        Checked: map, dungeon, battle: WRONG 0.
+PUBLIC, APPIMAGE, PLASMA
+Step 19 (Dec 18): README rewritten for the public page (the old one: docs/README-upstream.md). tools/release/make_appimage.sh + packaging/linux (works with the Recomp AppImage Builder); data in
+       ~/.local/share/AlbertOdysseyEyeComfort. SATURNKIT_TITLE (window title), SATURNKIT_FRAME_CSV=FILE (every picture's time), SATURNKIT_SCREEN=monitor|tv (wins over comfort.ini).
+       Recomp Save Mover and Plasma Test Runner know the game now (*.before-albert beside them = the old files).
+       TESTED in a virtual machine: the Builder's own run, wrong disc refused, right disc, disc remembered, saves copied both ways and undone, extraction as in the README = the same 1404 files.
+       NOT TESTED: the AppImage on her PC or the plasma PC, the HD 7800's speed, TV mode on a TV (the PC's clock, not the TV's).

@@ -1,148 +1,267 @@
-# pc-albertodyssey
+# Albert Odyssey Recompiled: Easy on the Eyes
 
-**"Easy on the Eyes" version, work in progress.** This project starts from
-[vs-sr-dev/pc-albertodyssey](https://github.com/vs-sr-dev/pc-albertodyssey)
-(MIT, Samuele Voltan) at 45d25d6 and goes its own way from there. `saturnkit/`
-is taken from [vs-sr-dev/saturnkit](https://github.com/vs-sr-dev/saturnkit) at
-1b345ef and is changed here: an ordinary folder, no submodule. The text below
-is still the original README.
+A native PC port of **Albert Odyssey: Legend of Eldean** (Sega Saturn, USA), a game that
+came out on the Saturn only and was never re-released. The game's own SH-2 code is
+recompiled to C++ and runs natively, with additions made for comfortable play on modern
+screens:
 
-Toward a native PC port of **Albert Odyssey: Legend of Eldean** (Sega
-Saturn, 1996 in Japan as *Albert Odyssey Gaiden* by Sunsoft; 1997 in North
-America, translated and published by Working Designs), a 2D role-playing
-game, the legend of the Eldean clan and its holy sword (the disc's own
-abstract): towns, dungeons and a world map seen in perspective, with
-turn-based battles, story scenes and music on CD. It came out on the Saturn
-only and was never re-released. The goal is the game running natively on
-PC: without the CD's waits between towns, maps and battles, its world map
-drawn sharp at the window's resolution, and its CD music as it is on the
-disc.
+- **240 pictures a second.** The ground, the characters and the world map glide between the
+  game's own steps. The game itself still runs at its original speed.
+- **Still softening.** The flash you see on an LED monitor every time the screen starts or
+  stops scrolling is calmed. [How it works](#still-softening-easy-on-the-eyes)
+- **Soft camera.** It speeds up and slows down gently instead of going from standing to full
+  speed at once.
+- **Save states with dates.** Five slots, each showing the day and time it was made, plus an
+  *undo* slot. Save anywhere, even in the middle of a battle. [More](#save-states)
+- **Faster battles, normal music.** Battles run at 2x or 3x while the music, the sounds and the
+  voices keep their own speed and pitch. [More](#faster-battles)
+- **Random battles: Normal, Half, A third or None.** [How it works](#fewer-random-battles)
+- **Calm battle hits.** Whoever is hit sways gently instead of shaking so fast that they blur.
+  [More](#calm-battle-hits)
+- **The world map at your screen's resolution**, with evened-out movement.
+- **An in-game Comfort menu** for all of it. Green means the usual setting, yellow means you
+  changed it.
 
-This repository documents the disc, its formats and its code, and grows
-the tooling for the port. It is the fourth port built on **saturnkit**,
-the game-agnostic toolkit for Saturn reverse engineering that grew out
-of [pc-virtualhydlide](https://github.com/vs-sr-dev/pc-virtualhydlide).
-Albert Odyssey is where saturnkit meets overlays called as functions at
-one address, CD-DA music and VDP2's rotation planes. saturnkit is a
-submodule here: clone with `--recursive`, or run
-`git submodule update --init`.
+The story, the battles and the numbers are the original game's. Battle speed and random
+battles change how it plays, and each has a switch. One thing to know: **battles start at 2x
+by default**. Set *Battle speed* to *Normal* for the original pace.
 
-## BYOA: Bring Your Own Assets
+> **If you are sensitive to flashing lights:** battles still have their original flashes and
+> bursts of colour. Only the fast shaking of whoever is hit is calmed.
 
-This repository contains **documentation and tools only**. No game data,
-no executables, no assets. You need your own original disc. The work is
-done on the North American release, T-12705H V1.010 (1997-06-12), one
-disc, as a Redump-style .cue with its 22 .bin files in `iso/`.
+**You need your own disc.** This repository contains no game data: no disc image, no files from
+it, no BIOS. You need a disc image (`.cue` with its `.bin` files) of *Albert Odyssey: Legend of
+Eldean (USA)*, product number **T-12705H, version 1.100**. Disc lists often mark this
+later printing "(RE)". Version 1.010 has not been tested with these changes.
 
-## Layout
+## How far it has been played
 
-    docs/            disc, format and code analysis, and the plan
-    tools/           Albert Odyssey-specific tools: recomp.py, run.py, oracle.py, sheet.py,
-                     cdda_match.py, vdp1list.py, hwlits.py
-    saturnkit/       game-agnostic Saturn toolkit (submodule)
-    iso/, build/     your disc and everything derived from it (ignored by git)
+From a new game through Harpy Forest, Gigarl, Chestoria and the dungeon after it, with no bug
+that stops the game. Two late saves (Gadel and Fargasta) load and walk around. **It has not been
+played from start to finish yet.** Save at the crystals as well as with save states, and please
+report anything odd on the Issues page.
 
-## Tools
+## The Comfort menu
 
-The Python tools need only Python 3.8+; `sheet.py` needs PIL and
-`cdda_match.py` numpy. Building the recompiled C++ needs CMake, Ninja,
-clang and SDL3 (MSYS2's mingw64, found at `C:\msys64\mingw64\bin`). The
-oracle needs RetroArch with the Beetle Saturn core and the US/European
-BIOS (`mpr-17933.bin`), and ffmpeg for its recordings. Run everything from
-the repository root.
+Press **Share** on the controller or **Ctrl+M** on the keyboard. The game waits while it is open.
+Up/Down picks a row, Left/Right changes it, and Circle, Share or Ctrl+M closes. Every change
+works at once and is remembered.
+
+| Row | Choices (**default**) | |
+|---|---|---|
+| Screen | **Monitor** / TV 60 Hz | |
+| Pictures a second | 60 / 120 / **240** | monitor only |
+| Camera | Instant / **Soft** | |
+| Still softening | Off / 30 % / **40 %** / 50 % | monitor only |
+| Smooth motion | Off / **On** | motion between the game's steps |
+| Battle speed | Normal / **2x** / 3x | battles only |
+| Battle hits | **Calm** / Original | |
+| Random battles | **Normal** / Half / A third / None | never story battles |
+| State | **1** ... 5 / undo | with the date and time of each |
+| Save state, Load state | press Cross | |
+
+## Save states
+
+The original game only lets you save at its crystals. Here you can save anywhere: in a town, in a
+dungeon, in front of a boss or in the middle of a fight.
+
+- **Every slot shows when it was made**, for example `1 Dec 18 05:57`. No guessing which one
+  is newest.
+- **F5 saves at once**, into the slot chosen in the menu, without opening it.
+- **Undo.** Before a state is loaded, the game as it was is kept in the *undo* slot. Loaded the wrong
+  one? Choose *undo* and load that.
+- **Your crystal saves stay yours.** Loading an old state never turns them back.
+- **They are made to survive updates.** This is the unusual part, so here is how.
+
+**How it works.** An emulator can freeze its pretend Saturn at any moment. A recompiled game is an
+ordinary PC program: "where it is right now" is a pile of C++ function calls inside your processor,
+which can't simply be written to a file, and which changes with every build. So the recompiler notes
+at every call which place in the *original* game it will return to. A state holds the Saturn's memory,
+its chips and that list of places. Loading walks back in through the same functions, outermost first,
+until the game stands exactly where it stood. Because the list uses the game's own addresses, a state
+made with one build can be loaded by the next, as long as the format stays the same.
+
+**Checked:** after loading a state, the game was compared with a run that had never stopped: 40 seconds
+in a town, and three places in one battle for up to 55 seconds. Sound and pictures were identical.
+
+## 240 pictures a second
+
+A Saturn game moves things in whole-pixel steps, 60 times a second at best, and sometimes unevenly
+(2 pixels, 1 pixel, 2, 1). On an LED monitor your eyes follow smoothly while each picture stands still
+until the next one, so everything that moves smears. The smear is as long as each picture is held:
+17 milliseconds at 60 pictures a second, 4 at 240. The same walk leaves a quarter of the blur.
+
+- **Everything gets its own path.** For every step of the game, each layer of the ground and each figure
+  has a place where it was and a place where it is now. The graphics card draws the pictures in between.
+- **Uneven steps are evened out**, so a walk of 2, 1, 2, 1 becomes one steady glide.
+- **What stands on the ground stays on it.** Figures are tied to the ground under their feet, so
+  doors, barrels and townspeople don't tremble as the screen scrolls.
+- **The world map is drawn for your screen.** The Saturn tilts a flat map to make its horizon. The
+  port works out that view for every pixel of *your* screen, from the game's own map.
+
+**Still the real game underneath.** For every step the port also builds the Saturn's own picture on the
+processor and compares it, pixel for pixel, with the one from the graphics card. If
+anything differs, the processor's picture is shown instead and the difference is counted. So far the count has been 0 in every session, including the latest
+one of 169,213 pictures.
+
+## Still softening (easy on the eyes)
+
+If an LED or LCD monitor gives you a flash, a shimmer or eye strain every time the screen starts or stops
+scrolling, this is for you.
+
+**Why it happens.** A CRT or a plasma lights each picture for a moment, then goes dark, so your eye sees
+a sharp picture whether the screen is moving or not. An LED or LCD monitor *holds* each picture until the
+next. While the map scrolls, moving pixel art therefore looks slightly soft. The moment the camera
+stops, the picture snaps to razor sharp. Your eyes switch between soft and sharp at every step you take,
+and many people feel that as a flash, or as strain after a long session.
+
+**The usual fixes work on the moving side:** more pictures a second, or black frames in between. They
+help, but the jump between moving and still remains.
+
+**Still softening works from the other side.** It makes the still picture look the way motion already
+does:
+
+- **While nothing moves**, each screen pixel is blended very slightly with its neighbours, 40 % strong by
+  default. It is one pixel of your *screen*, not of the game, so the art stays crisp and text easy to read.
+- **As the camera speeds up, the softening fades out**, and the monitor's own motion softness takes over.
+  As it slows down, the softening fades back in, on the same gentle curve as the soft camera.
+
+Walking, stopping, talking to someone and walking on all look the same. It works best with
+*Camera: Soft* at 240 pictures a second. TV mode leaves it off, because a plasma or CRT doesn't need it.
+It was first built for the
+[Final Fantasy Mystic Quest recomp](https://github.com/gabbycat4/FinalFantasyMysticQuestRecomp).
+
+## Faster battles
+
+Simply running everything faster would make the music race and the voices squeak. Here the game has two
+clocks: in a battle the game's clock runs 2 or 3 times as fast, while the sound chip keeps real time. The
+fight hurries, the music doesn't. One measured battle took 64 seconds at normal speed and about 21 at 3x.
+Towns, dungeons and the world map always run at normal speed.
+
+## Fewer random battles
+
+**What the original does.** While you walk, the game counts. At every 16th count it throws a die, and a
+battle starts if your count is higher than the throw. Each area has its own *danger* number:
+
+| | A battle starts when the count is more than |
+|---|---|
+| Towns and dungeons | 11 + a random number up to danger x 6/5 |
+| World map | danger / 2 + a random number up to danger |
+
+So a battle can't come right after the last one, and it gets more likely the further you walk.
+
+**What this port does.** It doesn't just cancel battles. With *Half* the game's dice see only half of your
+walk, and only every second throw is made. With *A third* it is a third, and every third throw. Battles keep
+the game's own rhythm, stretched over two or three times the distance.
+
+**Measured**, as the average time until a battle, walking from the same place many times:
+
+| | Normal | Half | A third | None |
+|---|---|---|---|---|
+| Dungeon | 11 s | 16 s | 24 s | no battle |
+| World map | 9 s | 17 s | 29 s | not measured |
+
+(The dungeon times include 3 to 4 seconds before the walk starts. 12 to 26 walks for each number, so
+they are good estimates, not exact values.)
+
+Story battles never use these dice, so they are not affected. Fewer battles also means less experience and
+gold. If the next boss is too strong, switch back to *Normal* for a while.
+
+## Calm battle hits
+
+When somebody is hit, the original throws them 8 pixels to one side and back again, 60 times a second, for half
+a second. On a modern monitor that looks like a smear, or like two of them at once. *Calm* shows them in the
+middle with a soft sway instead. In one measured battle the sharp turns of the hero who was hit went from 93 to 3.
+*Original* brings the shake back.
+
+## A 240 Hz monitor or a plasma TV?
+
+| | **Monitor** (LCD / LED / OLED) | **TV 60 Hz** (plasma / CRT) |
+|---|---|---|
+| How it shows a picture | holds it until the next one | a short burst of light, then dark |
+| So it needs | many pictures: 120 or 240 a second | one picture per refresh |
+| Still softening | yes | not needed |
+
+TV mode is **new and not tested on a TV yet**. It shows the game's own 60 pictures, timed by the PC's
+clock and not yet by the TV's, so a picture may now and then be shown twice or skipped. On an ordinary 60 Hz
+monitor, choose *Monitor* and set *Pictures a second* to 60.
+
+On XFCE, turn off the desktop's own compositor for smooth motion: *Settings -> Window Manager Tweaks ->
+Compositor*, untick *Enable display compositing*.
+
+## Controls
+
+| Saturn | Keyboard | PS4 controller |
+|---|---|---|
+| D-pad | arrows | D-pad or left stick |
+| START | Enter | Options |
+| A, B, C | Z, X, C | Cross, Circle, R1 |
+| X, Y, Z | A, S, D | Square, Triangle, L1 |
+| L, R | Q, W | L2, R2 |
+
+| | |
+|---|---|
+| Ctrl+M / Share | Comfort menu |
+| F5 | Save state at once |
+| F11 / Alt+Enter | Fullscreen |
+| F12 | Screenshot, into the saves folder |
+| F6 ... F10 | To compare while playing, not remembered: calmer far ground on the world map, soft camera, softening, the old picture, smooth motion |
+
+## Building it yourself
+
+There is no ready-made download yet. On Linux you need Python 3.8 or newer, CMake, Ninja, clang and SDL 3,
+and a graphics card with **OpenGL 4.5**. On Arch or CachyOS:
 
 ```sh
-C="iso/Albert Odyssey - Legend of Eldean (USA).cue"
-
-# the disc: IP.BIN, the volume, the 22 tracks; the files; the CD-DA tracks as WAV
-python -m saturnkit.disc "$C" --info
-python -m saturnkit.disc "$C" --list
-python -m saturnkit.disc "$C" --extract build/extract
-python -m saturnkit.disc "$C" --audio build/audio
-
-# the code: the resident program, its state machine, an overlay
-python -m saturnkit.sh2 build/extract/0 --find-base
-python -m saturnkit.sh2 build/extract/0 --base 06010000 --at 060100B4 --count 120    # main
-python -m saturnkit.recomp.discover build/extract/0 --base 06010000 --report
-python -m saturnkit.recomp.discover build/extract/TWN.BIN --base 06090000 --report
-python tools/hwlits.py build/extract/0@06010000 build/extract/FLD.BIN@06090000
-
-# the programs to C++, built with clang (MSYS2) and checked against the interpreter
-python tools/recomp.py --build --test
-
-# run it on saturnkit's runtime: headless to the first house, pictures at chosen VBlanks
-python tools/run.py -- --shot 2040,3200,4800,6600
-python tools/run.py --play                 # a window, the keyboard or a gamepad
-python tools/vdp1list.py build/run/dump-6600.bin --near 260,200   # after -- --dump 6600
-
-# the oracle: Beetle Saturn in RetroArch, pressed and photographed from here
-python tools/oracle.py --at 40:START,80:START,80.4:START --every 3 --quit 135 --record
-python tools/sheet.py build/oracle                                  # the shots on one sheet
-python tools/cdda_match.py build/oracle/record.wav                  # which CD-DA track plays when
+sudo pacman -S --needed git python cmake ninja clang sdl3
+git clone https://github.com/gabbycat4/AlbertOdysseyRecomp.git
+cd AlbertOdysseyRecomp
+mkdir -p iso
 ```
 
-## Status
-
-Session 1: the survey. One disc: a data track and 21 CD-DA tracks of
-music. A resident program, `0`, at 0x06010000 (SHC, SBL: GFS 2.10, PCM
-1.15) whose `main` is a state machine loading eleven overlays to
-0x06090000 and calling them as functions: logos, prologue, title, towns,
-world map, battles, scenes, credits. 672 AIFF files hold 55 minutes of
-sound effects; each map has its own copy of Sega's sound driver 1.28
-and its banks. Discovery finds 2 232 functions in the eleven programs
-with no problem. Beetle Saturn driven from the boot through the prologue
-and the title (a rotation plane in perspective) to the first house. The
-disc also carries the Japanese build of the program, the Japanese
-master's disc script and a function of the game's C source
-(`docs/04-curiosities.md`).
-
-Session 2: the programs as C++ (2 193 functions in ten modules, the nine
-overlays marked as called and returned from; self-test 15 532 of 15 532
-vectors) on saturnkit's runtime, from the boot through the Working
-Designs logo and the prologue with their CD-DA music, the title, the
-burning village and the first house, the same pictures as Beetle's.
-saturnkit learned overlays called as functions, the 1st read entered with
-interrupts open, VDP2's rotation screen RBG0, line scroll, raster effects
-from an HBlank handler, and VDP1 stopping on a command it does not know
-(`docs/11-runtime.md`).
-
-## Playing it
-
-The game is playable as far as it has been played: through the whole
-introduction to the harpies' forest village. Battles, the world map and
-everything after have not been reached yet.
+Copy your disc image into `iso/`: the `.cue` with all its `.bin` files, and only that one `.cue`. Then:
 
 ```sh
-python tools/run.py --play            # the game in a window
+python -m saturnkit.disc iso/*.cue --extract build/extract
+python tools/recomp.py --build
+python tools/run.py --play -- --fullscreen
 ```
 
-Keys (in `saturnkit/runtime/host.cpp`): the arrows, Enter for START,
-Z X C for A B C, A S D for X Y Z, Q W for L R; F11 fullscreen, F12 a
-picture. A gamepad works too. Share (Back) or Ctrl+M opens the comfort
-menu: screen, pictures a second, camera, softening, motion,
-battle speed, battle hits, random battles. Save states are
-there too (five, and "undo"); F5 saves one at once. Each load starts a new
-recording, `play-DATE-TIME-N.txt`, beside the state it began with: `-- --load-state
-play-DATE-TIME-N.state` and `--input @play-DATE-TIME-N.txt` play it again. Each game is recorded to
-`build/run/play-DATE-TIME.txt`; `python tools/run.py --input @that-file`
-plays it again, headless.
+Building takes a few minutes. Saves, states and settings are kept in `saves/`, and so is a recording of
+your controller for each session, which helps to find bugs: the game replays it exactly. Leave out
+`-- --fullscreen` for a window.
 
-## Documentation
+`bash tools/release/make_appimage.sh` packs the game you built into one AppImage. It asks for your disc on the
+first start and keeps its saves in `~/.local/share/AlbertOdysseyEyeComfort`.
 
-* [00-sessions.md](docs/00-sessions.md): what each session did
-* [01-disc-layout.md](docs/01-disc-layout.md): IP.BIN, tracks, the files
-* [02-data-formats.md](docs/02-data-formats.md): sound, pictures, overlays at a glance
-* [03-executables.md](docs/03-executables.md): the resident program, `main`'s states, the overlays, discovery
-* [04-curiosities.md](docs/04-curiosities.md): things found on the way
-* [05-open-questions.md](docs/05-open-questions.md): what is not known yet
-* [06-attack-plan.md](docs/06-attack-plan.md): feasibility, what saturnkit has and lacks, the phases, what a better Albert Odyssey means
-* [07-next-session.md](docs/07-next-session.md): the next session's list
-* [09-recompiler.md](docs/09-recompiler.md): the programs as C++, discovery's seeds and fix, the self-test
-* [10-saturnkit.md](docs/10-saturnkit.md): what this port gives saturnkit
-* [11-runtime.md](docs/11-runtime.md): the game on saturnkit's Saturn, how far it runs, what the runtime learned
+**Windows:** this version has only been built and played on Linux (CachyOS). The project it started from was
+made on Windows with MSYS2, so it may well work, but nobody has tried it with these changes.
+
+## Troubleshooting
+
+- **Stutter at 240:** turn on your monitor's FreeSync/G-Sync (KDE: *Adaptive sync: Always*), close busy
+  programs, or try 120.
+- **The flash at starts and stops is still there:** check that *Camera* is Soft and *Still softening* is 40 %, then
+  try 50 %.
+- **The sound comes out of the PS4 controller:** a wired PS4 controller is also a sound card. Choose your speakers
+  in your system's sound settings.
+- **START on the title does nothing:** press it twice quickly.
+
+## Credits
+
+- **Samuele Voltan** ([vs-sr-dev](https://github.com/vs-sr-dev)) did the groundwork this stands on:
+  [pc-albertodyssey](https://github.com/vs-sr-dev/pc-albertodyssey), which recompiled the game and documented its
+  disc and code, and [saturnkit](https://github.com/vs-sr-dev/saturnkit), the Saturn toolkit under it. This project
+  starts from 45d25d6 and 1b345ef of the two and goes its own way from there. His original README is kept
+  [here](docs/README-upstream.md), and his notes on the game are in [docs/](docs/).
+- **Musashi** by Karl Stenerud (the sound processor), **SoftFloat** by John R. Hauser, and the sound chip after
+  **MAME**: see [saturnkit/THIRD_PARTY.md](saturnkit/THIRD_PARTY.md).
+- **font8x8_basic** by Daniel Hepper (public domain), the Comfort menu's letters. **SDL 3** for window, sound and
+  controllers.
+- The "Easy on the Eyes" version is by **gabbycat4**.
 
 ## Licence
 
-MIT: see [LICENSE](LICENSE). Albert Odyssey: Legend of Eldean is © 1996
-Sun Corporation / Sunsoft, English translation © 1997 Working Designs;
-this project contains none of it.
+MIT: see [LICENSE](LICENSE). Albert Odyssey: Legend of Eldean is © 1996 Sun Corporation / Sunsoft, English
+translation © 1997 Working Designs. This is a fan project. It is not connected to or endorsed by them, and this
+repository contains none of the game.

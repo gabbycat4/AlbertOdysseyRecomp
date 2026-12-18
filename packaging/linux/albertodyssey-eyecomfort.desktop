@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Albert Odyssey - Easy on the Eyes
+Comment=Native PC port, easy on the eyes
+Exec=AlbertOdysseyRecomp
+Icon=albertodyssey-eyecomfort
+Categories=Game;
+Terminal=false

@@ -21,3 +21,8 @@ PROMPT.md
 
 AlbertOdessy/
 saves/
+
+# releases
+*.AppImage
+*.AppImage.sha256
+old-appimages/
