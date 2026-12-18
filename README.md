@@ -120,7 +120,7 @@ Keys (in `saturnkit/runtime/host.cpp`): the arrows, Enter for START,
 Z X C for A B C, A S D for X Y Z, Q W for L R; F11 fullscreen, F12 a
 picture. A gamepad works too. Share (Back) or Ctrl+M opens the comfort
 menu: screen, pictures a second, camera, softening, motion,
-battle speed. Save states are
+battle speed, battle hits, random battles. Save states are
 there too (five, and "undo"); F5 saves one at once. Each load starts a new
 recording, `play-DATE-TIME-N.txt`, beside the state it began with: `-- --load-state
 play-DATE-TIME-N.state` and `--input @play-DATE-TIME-N.txt` play it again. Each game is recorded to

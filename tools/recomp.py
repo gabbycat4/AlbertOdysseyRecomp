@@ -37,6 +37,9 @@ OVERLAY_BASE = 0x06090000
 MAIN_SEEDS = [0x0601F158, 0x0607833E, 0x06083556, 0x06086ED6]
 OVERLAYS = ["WDLOGO", "OPNDEMO", "LOGO", "TWN", "FLD", "BATTLE", "CREDIT", "BEVENT1", "BEVENT2"]
 
+# where encounters.cpp steps in: the throw of the dice for a random battle
+HOOKS = {"TWN": [0x06094FC0], "FLD": [0x06091F0A]}
+
 
 def specs():
     yield "MAIN=%s@%08X+%s" % (os.path.join(EXTRACT, "0"), MAIN_BASE, ",".join("%08X" % s for s in MAIN_SEEDS))
@@ -54,7 +57,7 @@ def main():
     from saturnkit.recomp import selftest
     t0 = time.time()
     all_specs = list(specs())
-    generate([parse_spec(s) for s in all_specs], OUT, optest=True, overlays=OVERLAYS)
+    generate([parse_spec(s) for s in all_specs], OUT, optest=True, overlays=OVERLAYS, hooks=HOOKS)
     if not a.no_vectors:
         os.makedirs(os.path.join(OUT, "selftest"), exist_ok=True)
         for s in all_specs:

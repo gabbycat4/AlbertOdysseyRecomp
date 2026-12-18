@@ -74,6 +74,7 @@ void glide_report();
 extern std::atomic<bool> g_soft_camera;          // the soft camera (F7; SATURNKIT_CAMERA=0)
 extern std::atomic<int> g_still_soften;          // still softening in % (F8; SATURNKIT_SOFTEN=0..100)
 extern std::atomic<int> g_battle_speed;          // 1-3 (machine.cpp; the comfort menu)
+extern std::atomic<int> g_few_battles;           // 1 all random battles, 2 half, 3 a third, 9 none (encounters.cpp)
 extern std::atomic<bool> g_calm_hits;            // a hit figure sways instead of being thrown to and fro
 extern std::atomic<bool> g_glide_on;                          // the switch (F10; SATURNKIT_GLIDE=0)
 

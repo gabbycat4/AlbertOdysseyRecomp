@@ -106,7 +106,10 @@ void scu_dsp_write(uint32_t off, uint32_t v);
 uint32_t smpc_read(uint32_t off);
 void smpc_write(uint32_t off, uint32_t v);
 void smpc_tick();
-int smpc_speed(int host);                          // the battle speed to use: the script's, else the host's (recorded)
+enum { SET_SPEED, SET_FEW, SETTINGS };              // what changes the game's course and so belongs to a recording
+int smpc_setting(int which, int host);             // the value to use: the script's, else the host's (recorded)
+void encounters_init();                            // encounters.cpp
+void encounters_vblank();
 void smpc_input_script(const std::string& spec);   // "VBLANK:BUTTON+BUTTON,..."
 void smpc_set_area(char symbol);                   // the disc's first area symbol (J T U B K A E L)
 

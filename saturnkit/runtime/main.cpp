@@ -5,7 +5,7 @@
 //            [--vblanks N] [--starts N] [--trace] [--realtime] [--input VBLANK:BUTTONS,...|@FILE]
 //            [--record-input FILE] [--shot N,...] [--dump N,...] [--peek ADDR[:WORDS],...] [--watch LO:HI]
 //            [--watch-vblanks FROM:TO] [--wav FILE] [--interp] [--hook ADDR:rN=VALUE ...]
-//            [--load-state FILE] [--save-state VBLANK:FILE,...] [--battle-speed 1-3]
+//            [--load-state FILE] [--save-state VBLANK:FILE,...] [--battle-speed 1-3] [--few-battles 1|2|3|9]
 //
 // --vblanks and --starts end the run after that many VBlanks or program
 // starts; the log of the hardware touched goes to DIR/hw-log.txt. --shot
@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--dump") && more) cfg.dump = argv[++i];
         else if (!std::strcmp(a, "--shot") && more) cfg.shots = argv[++i];
         else if (!std::strcmp(a, "--battle-speed") && more) g_battle_speed = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--few-battles") && more) g_few_battles = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--load-state") && more) cfg.load_state = argv[++i];
         else if (!std::strcmp(a, "--save-state") && more) cfg.save_state = argv[++i];
         else if (!std::strcmp(a, "--headless")) cfg.headless = true;
@@ -76,7 +77,7 @@ int main(int argc, char** argv) {
                                  "             [--vblanks N] [--starts N] [--trace] [--realtime] [--input VBLANK:BUTTONS,...|@FILE]\n"
                                  "             [--record-input FILE] [--shot N,...] [--dump N,...] [--peek ADDR[:WORDS],...] [--watch LO:HI]\n"
                                  "             [--wav FILE] [--hook ADDR:rN=VALUE ...]\n"
-                                 "             [--load-state FILE] [--save-state VBLANK:FILE,...] [--battle-speed 1-3]\n");
+                                 "             [--load-state FILE] [--save-state VBLANK:FILE,...] [--battle-speed 1-3] [--few-battles 1|2|3|9]\n");
             return 2;
         }
     }

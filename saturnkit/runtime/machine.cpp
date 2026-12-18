@@ -71,8 +71,9 @@ static void time_to(uint64_t t) {
 }
 // once a field: the speed chosen, as the pad's script or recording has it (smpc.cpp)
 void machine_vblank() {
-    const int chosen = smpc_speed(g_battle_speed);
+    const int chosen = smpc_setting(SET_SPEED, g_battle_speed);
     const SH2Module* m = sh2_module(kFast);
+    encounters_vblank();
     g_speed = g_cfg.realtime || !m || !sh2_is_active(m) ? 1 : chosen;
 }
 static std::chrono::steady_clock::time_point g_t0;
@@ -497,6 +498,7 @@ int saturn_main(const SaturnConfig& cfg) {
     sound_init();
     cd_init();
     onchip_reset(0);
+    encounters_init();
     bios_boot();
     uint32_t entry = bios_first_read();
     const SH2Module* m = sh2_identify(entry);

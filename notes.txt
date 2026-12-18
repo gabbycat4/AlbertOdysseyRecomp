@@ -152,3 +152,11 @@ Step 16: battlesblurry.mp4 + her recording (the Blood Slime hits Leos at VBlank 
        glide.cpp, Axis::shaken: moves that undo the one before are shown as the middle of the two places with a sway of 1.5 pixels, 6 times a second. Comfort menu: Battle hits Calm / Original.
        MEASURED, sharp turns of shown things: Leos 93 -> 3, monsters' hits 93 -> 9 in 12 s, the rest of the battle 2, Inn door still 0.
        Not touched: the first throw of 8 pixels, the yellow and blue bursts, figures that blink.
+Step 16 RESULT (hits1.log, user, committed ecb2e71): "calm is way better".
+FEWER RANDOM BATTLES
+Step 17: comfort menu, Random battles: Normal / Half / A third / None. saturnkit/runtime/encounters.cpp, hooked into the dice of both walking overlays (tools/recomp.py, HOOKS).
+       The game: TWN counts at 060C5210 while the party walks, every 16th count: battle if count > 11 + random(danger 060C520A * 6 / 5); FLD: 060EF100, every 16th field, > danger 060EF102 / 2 +
+       random(danger). Ours: the count divided by 2 or 3 and only every 2nd or 3rd throw made. Nothing of the xhul hack is used (it also changes damage, experience, a tune).
+       MEASURED, walks from one place with other dice: dungeon 11 / 16 / 24 s until a battle (3-4 s of each before the walk starts; 26, 26, 16 walks), world map 9 / 17 / 29 s (12 each), None: none.
+       Normal: overlays and sound of 193 s the same as before. The recording has it as VBLANK:FEW2. Story battles do not pass here.
+       Fewer battles = less experience and gold: the party stays weaker. Offered to the user: more experience and gold a battle to make up for it.

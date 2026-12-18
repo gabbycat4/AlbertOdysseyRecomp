@@ -40,7 +40,10 @@ static uint16_t g_script_pressed;         // what the script holds now
 // byte 2 R X Y Z L.
 static std::vector<std::pair<uint64_t, uint16_t>> g_script;
 static size_t g_script_pos;
-static std::vector<std::pair<uint64_t, int>> g_speeds;   // "VBLANK:SPEED3": the battle speed from there on
+// "VBLANK:SPEED3", "VBLANK:FEW2": the battle speed, how few random battles (encounters.cpp), from there on
+static const struct { const char* name; int lo, hi; } kSettings[SETTINGS] = {{"SPEED", 1, 3}, {"FEW", 1, 9}};
+static std::vector<std::pair<uint64_t, int>> g_set[SETTINGS];
+static int g_seen[SETTINGS] = {1, 1};                    // as the recording has them
 
 static const struct { const char* name; uint16_t bit; } kButtons[] = {
     {"RIGHT", 0x8000}, {"LEFT", 0x4000}, {"DOWN", 0x2000}, {"UP", 0x1000}, {"START", 0x0800},
@@ -79,10 +82,15 @@ void smpc_input_script(const std::string& given) {
         i = j == std::string::npos ? spec.size() : j + 1;
         size_t colon = item.find(':');
         if (colon == std::string::npos) sat_fatal("--input: %s is not VBLANK:BUTTONS", item.c_str());
-        if (!item.compare(colon + 1, 5, "SPEED")) {
-            g_speeds.push_back({std::stoull(item.substr(0, colon)), std::clamp(std::atoi(item.c_str() + colon + 6), 1, 3)});
-            continue;
+        bool setting = false;
+        for (int k = 0; k < SETTINGS; ++k) {
+            const std::string name = kSettings[k].name;
+            if (item.compare(colon + 1, name.size(), name)) continue;
+            g_set[k].push_back({std::stoull(item.substr(0, colon)),
+                                std::clamp(std::atoi(item.c_str() + colon + 1 + name.size()), kSettings[k].lo, kSettings[k].hi)});
+            setting = true;
         }
+        if (setting) continue;
         g_script.push_back({std::stoull(item.substr(0, colon)), buttons(item.substr(colon + 1))});
     }
 }
@@ -137,13 +145,12 @@ static void record_host(uint64_t vblank, uint16_t pressed) {
     record(vblank, names);
 }
 
-static int g_speed_seen = 1;                    // as the recording has it
-int smpc_speed(int host) {
-    int v = std::clamp(host, 1, 3);
-    for (auto& s : g_speeds)
+int smpc_setting(int k, int host) {
+    int v = std::clamp(host, kSettings[k].lo, kSettings[k].hi);
+    for (auto& s : g_set[k])
         if (s.first <= sat_vblanks()) v = s.second;
-    if (v != g_speed_seen) record(sat_vblanks(), "SPEED" + std::to_string(v));
-    g_speed_seen = v;
+    if (v != g_seen[k]) record(sat_vblanks(), kSettings[k].name + std::to_string(v));
+    g_seen[k] = v;
     return v;
 }
 
@@ -270,7 +277,7 @@ void smpc_state_loaded(const std::string& path) {
     g_host_vblank = ~0ull;
     g_host_pressed = 0;
     g_script_pressed = 0;
-    g_speed_seen = 1;
+    for (int& v : g_seen) v = 1;
     for (g_script_pos = 0; g_script_pos < g_script.size() && g_script[g_script_pos].first <= sat_vblanks(); ++g_script_pos)
         g_script_pressed = g_script[g_script_pos].second;
     if (g_cfg.record_input.empty()) return;
