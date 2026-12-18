@@ -30,6 +30,12 @@ static const double kStep = 16, kEven = 1.01, kMaxLag = 1.75;
 
 static double g_cut = kStep;                       // faster battles: a picture is 2 or 3 of the game's fields
 
+// Battles: whoever is hit is thrown 8 pixels to and fro, the other way every field, for half a second. Shown as it is
+// that is a smear (or two of them at once). Calm: shown in the middle of the two places, swaying a little.
+std::atomic<bool> g_calm_hits{true};
+static uint64_t g_fieldno;
+static double sway() { return 1.5 * std::sin((double)g_fieldno * 6.2831853 / 10); }
+
 struct Axis {
     double lag = 0, from = 0;                    // shown - real: at the end of this field, at its beginning
     double steps[12] = {};                       // the last moves, newest first
@@ -39,6 +45,33 @@ struct Axis {
 
     double drift = 0;                            // how far it has gone since it last stood
     int roam = 0;                                // fields for which it counts as walking
+
+    double throw_ = 0;                           // the last move
+    bool wide = false;
+    int swings = 0, rest = 99, after = 0;        // moves in a row that undo the one before; fields since a move; easing out
+
+    // True: shaken to and fro, and taken care of
+    bool shaken(double m) {
+        if (m != 0) {
+            // the swings may differ: a monster trembles while it is pushed away (6 back, 2 forward, 5 back, 3 forward)
+            const bool back = std::fabs(m) >= 2 && std::fabs(throw_) >= 2 && m * throw_ < 0 && rest <= 2;
+            swings = back ? swings + 1 : 0;
+            // one turn alone can be a thing going back the way it came; a wide one of equal size is not waited for
+            wide = std::fabs(m) >= 4 && std::fabs(m + throw_) <= 0.25 * std::fabs(m);
+            throw_ = m;
+            rest = 0;
+        } else if (++rest > 3) swings = 0;
+        if (!(swings >= 2 || (swings == 1 && wide)) || !g_calm_hits) {
+            if (after > 0) --after;
+            return false;
+        }
+        after = 8;
+        from = lag - m;
+        const double middle = -throw_ / 2 + sway();
+        lag = from + std::clamp(middle - from, -1.75, 1.75);
+        since = 0; n = 0; even = false;
+        return true;
+    }
 
     // A thing standing on ground that scrolls by parts of a pixel: the game puts it on the nearest whole pixel,
     // so against the ground it trembles by less than one. Shown standing. True: taken care of.
@@ -135,7 +168,7 @@ static std::vector<GLine> g_prev_lines;
 static std::vector<GSetup> g_prev_setups;
 static std::vector<Thing> g_things;
 static SpriteFrame g_held;                      // the sprites of the field before
-static uint64_t g_changes, g_change_field, g_fieldno;
+static uint64_t g_changes, g_change_field;
 static int g_gap = 1;
 static std::vector<GLineR> g_rot_prev, g_rot_cur;
 static int g_rot_since = 99;
@@ -314,8 +347,12 @@ static void match(const SpriteFrame& f, bool ground, double camx, double camy, i
             if (std::abs(a.h - b.h) >= 4 && std::fabs(my - t.y.steps[0]) > 2.5) my = t.y.since <= P ? t.y.steps[0] : 0;
             // on the map the one who follows hops to her place when the walk starts or ends: not at once
             const double most = !ground && P > 1 && b.w < 40 && b.h > b.w ? 0.5 : 1e9;
-            if (!ground || !t.x.stands(mx, px)) t.x.field(mx, P, most);
-            if (!ground || !t.y.stands(my, py)) t.y.field(my, P, most);
+            auto go = [&](Axis& a, double m, bool parts) {
+                if (a.shaken(m) || (ground && a.stands(m, parts))) return;
+                a.field(m, P, a.after ? std::min(most, std::fabs(m) + 1.5) : most);
+            };
+            go(t.x, mx, px);
+            go(t.y, my, py);
             ++g_matched;
         } else ++g_new;
         t.s = f.s[i];

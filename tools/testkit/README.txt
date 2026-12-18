@@ -13,3 +13,4 @@ HOW THE MOTION IS TESTED WITHOUT A WINDOW (Claude's side; the user does not need
    how far ground and Pike moved from picture to picture.
 5. back.py CSV   things that stood, stepped aside and came back while the ground moves (trembling): TREMBLES should be 0.   door.py CSV W H [FROM TO]   one W x H sprite
    near the top against its wall. Start from a state: --load-state FILE --input @play-DATE-N.txt; SAT_GLIDE counts the recording's own VBlanks.
+6. shake.py CSV   shown things that turn round sharply (2 pixels a field one way, then 2 the other): the battle hits.

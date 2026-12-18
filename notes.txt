@@ -144,3 +144,11 @@ Step 15: comfort menu, Battle speed: Normal / 2x / 3x, only while the BATTLE ove
        MEASURED on her first battle after Chestoria: 64 s of game, about 21 s at 3x, won properly. Replay of a 3x recording and a state loaded in a 3x battle: sound and pictures identical.
        At Normal every overlay of her session at the same millisecond as before; self-test 15517 vectors, 0 failures.
        TO WATCH: cursor repeat in the battle menus (3 times as fast when a direction is held), time a field on her PC, many sounds on top of each other.
+Step 15 RESULT (battle1.log, user, committed 80aab8b): 2x and 3x "were great", she prefers 2x: now the default. At 3x on her PC 0.5 ms a field sent and checked, 53 uneven of 58510, sound 0 times empty.
+SMOOTHER BATTLES (step C)
+Step 16: battlesblurry.mp4 + her recording (the Blood Slime hits Leos at VBlank 122171). The GAME throws whoever is hit 8 pixels to and fro, the other way EVERY field, for 30 fields; monsters
+       tremble while they are pushed away (6 back, 2 forward, 5 back, 3 forward). At 240 that was shown as it is: 480 pixels a second both ways = doubled, blurry. (At 2x every second field is
+       shown: always the same side, no shake at all.)
+       glide.cpp, Axis::shaken: moves that undo the one before are shown as the middle of the two places with a sway of 1.5 pixels, 6 times a second. Comfort menu: Battle hits Calm / Original.
+       MEASURED, sharp turns of shown things: Leos 93 -> 3, monsters' hits 93 -> 9 in 12 s, the rest of the battle 2, Inn door still 0.
+       Not touched: the first throw of 8 pixels, the yellow and blue bursts, figures that blink.
