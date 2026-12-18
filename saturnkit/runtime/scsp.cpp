@@ -43,6 +43,7 @@
 // hardware's as Mednafen documents it. Not done: MIDI (its input reads empty), the DSP's
 // ring-buffer writes on even steps.
 #include "saturn.h"
+#include "state.h"
 #include "sound.h"
 #include <algorithm>
 #include <cmath>
@@ -673,4 +674,15 @@ void scsp_sample(int16_t exts_l, int16_t exts_r, int16_t out[2]) {
     float mv = g_mvol[g_com[0] & 15];
     out[0] = (int16_t)std::clamp((int32_t)(l * mv), -32768, 32767);
     out[1] = (int16_t)std::clamp((int32_t)(r * mv), -32768, 32767);
+}
+
+// The tables are made at the start; a slot's pointers into them follow from its registers.
+void scsp_state(StateIO& s) {
+    s.raw(g_sound_ram, sizeof g_sound_ram);
+    for (Slot& k : g_slot) {
+        s.v(k.r, k.active, k.keyed, k.backwards, k.pos, k.eg_state, k.eg_vol, k.ar, k.d1r, k.d2r, k.rr, k.dl, k.plfo.phase, k.alfo.phase);
+        if (s.load) compute_lfo(k);
+    }
+    s.v(g_com, g_timer, g_scieb, g_scipd, g_scilv, g_mcieb, g_mcipd, g_main_line, g_samples, g_stack, g_stack_pos, g_dsp, g_noise,
+        g_rbl, g_rbp, g_cpu_level);
 }

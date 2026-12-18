@@ -24,6 +24,8 @@ struct SH2Context {
     uint32_t pc;                        // where the last rts/rte went: the caller checks it
     int32_t  budget;                    // safe points left before sh2_poll
     int      cpu;                       // 0 master, 1 slave
+    uint32_t depth;                     // calls open now: g_sh2_open[0..depth) says where each returns to
+    uint32_t resume;                    // a state was loaded: where the function entered goes on (0: at its start)
 };
 
 typedef void (*SH2Func)(SH2Context&);
@@ -39,6 +41,8 @@ struct SH2Module {
     uint32_t flags;                     // SH2_MODULE_*
     const uint32_t* landings;           // addresses returned to without a call (a longjmp's targets)
     uint32_t nlandings;
+    const SH2FuncEntry* resume;         // a function to enter for each place a state can go on at (state.cpp), sorted
+    uint32_t nresume;
 };
 // An overlay is called at its base as a function and returns to its caller;
 // a call to any other module's base is a program start (sh2_program_start).
@@ -70,6 +74,17 @@ void     sh2_mmio_write(uint32_t a, uint32_t v, int size);
 #define SH2_POLL(c) do { if (SH2_UNLIKELY(--(c).budget < 0)) sh2_poll(c); } while (0)
 // After a call: the callee's rts must have come back here.
 #define SH2_RET(c, a) do { if (SH2_UNLIKELY((c).pc != (a))) sh2_bad_return(c, a); } while (0)
+
+// Save states (state.cpp): a loop's safe point says where it goes on, a call where it returns to. The slave's
+// calls are counted from the array's second half (machine.cpp).
+enum : uint32_t { SH2_OPEN = 4096 };
+extern uint32_t g_sh2_open[SH2_OPEN * 2];
+void sh2_poll_at(SH2Context& c, uint32_t at);           // sh2_poll, where a state can be saved or loaded
+void sh2_resume(SH2Context& c);                         // enter the next open function, at its place
+void sh2_bad_resume(SH2Context& c);
+#define SH2_POLL_AT(c, a) do { if (SH2_UNLIKELY(--(c).budget < 0)) sh2_poll_at(c, a); } while (0)
+#define SH2_ENTER(c, a) (g_sh2_open[(c).depth++ & (SH2_OPEN * 2 - 1)] = (a))
+#define SH2_LEAVE(c) (--(c).depth)
 
 // ---- memory -------------------------------------------------------------------------
 // The work RAMs directly, at their cached (0x0...) and cache-through (0x2...)
@@ -196,6 +211,7 @@ extern const int g_sh2_nmodules;
 const SH2Module* sh2_module(const char* name);
 const SH2Module* sh2_identify(uint32_t base);     // the module whose image is in memory at base
 void    sh2_activate(const SH2Module* m);          // replaces any active module it overlaps
+SH2Func sh2_resume_lookup(uint32_t place);          // a function to enter for a place of a state (SH2Module::resume)
 SH2Func sh2_lookup(uint32_t addr);                  // nullptr if not an entry of an active module
 void    sh2_call_unknown(SH2Context& c, uint32_t addr);   // services: not an entry (the BIOS...)
 void    sh2_program_start(SH2Context& c, uint32_t addr);  // services: a call to a module's base

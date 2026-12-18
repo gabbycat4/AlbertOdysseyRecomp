@@ -11,3 +11,5 @@ HOW THE MOTION IS TESTED WITHOUT A WINDOW (Claude's side; the user does not need
    cmpr.py A B         two folders of --shot pictures       ls.py FILE   the saves in a backup.bin
 4. packet_show.cpp + saturnkit/runtime/gpu.cpp + vdp2.cpp + -lEGL: draws pk-N.bin with the real shaders on a software OpenGL (EGL_PLATFORM=surfaceless); steps.py measures
    how far ground and Pike moved from picture to picture.
+5. back.py CSV   things that stood, stepped aside and came back while the ground moves (trembling): TREMBLES should be 0.   door.py CSV W H [FROM TO]   one W x H sprite
+   near the top against its wall. Start from a state: --load-state FILE --input @play-DATE-N.txt; SAT_GLIDE counts the recording's own VBlanks.

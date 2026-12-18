@@ -21,6 +21,7 @@
 // The samples go to the window's audio stream (host.cpp) and, with --wav,
 // to a 16-bit stereo WAV file of the whole run.
 #include "saturn.h"
+#include "state.h"
 #include "sound.h"
 #include <cstdio>
 #include <vector>
@@ -159,3 +160,5 @@ void sound_write(uint32_t a, uint32_t v, int size) {
     if (a < 0x05B00000u) { mem_wr(g_sound_ram, a & 0x7FFFF, v, size); return; }
     scsp_write(a & 0xFFF, v, size);
 }
+
+void sound_state(StateIO& s) { s.v(g_on, g_samples, g_debt); }

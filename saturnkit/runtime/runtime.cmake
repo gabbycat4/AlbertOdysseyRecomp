@@ -11,11 +11,12 @@ add_library(saturnkit_stub OBJECT ${_rt}/services_stub.cpp)
 add_library(saturnkit_hw OBJECT
     ${_rt}/machine.cpp ${_rt}/bios.cpp ${_rt}/mmio.cpp ${_rt}/scu.cpp ${_rt}/scudsp.cpp ${_rt}/smpc.cpp
     ${_rt}/cdrom.cpp ${_rt}/cdblock.cpp ${_rt}/onchip.cpp ${_rt}/video.cpp ${_rt}/vdp1.cpp ${_rt}/vdp2.cpp
-    ${_rt}/host.cpp ${_rt}/gpu.cpp ${_rt}/glide.cpp ${_rt}/comfort.cpp ${_rt}/sound.cpp ${_rt}/scsp.cpp)
+    ${_rt}/host.cpp ${_rt}/gpu.cpp ${_rt}/glide.cpp ${_rt}/comfort.cpp ${_rt}/state.cpp ${_rt}/sound.cpp ${_rt}/scsp.cpp)
 enable_language(C)
 set(_m68k ${_rt}/third_party/musashi)
 add_library(saturnkit_m68k STATIC
-    ${_m68k}/m68kcpu.c ${_m68k}/m68kops.c ${_m68k}/m68kdasm.c ${_m68k}/softfloat/softfloat.c)
+    ${_m68k}/m68kcpu.c ${_m68k}/m68kops.c ${_m68k}/m68kdasm.c ${_m68k}/softfloat/softfloat.c
+    ${_rt}/m68k_state.c)
 target_include_directories(saturnkit_m68k PUBLIC ${_m68k})
 target_compile_options(saturnkit_m68k PRIVATE -w)
 find_package(SDL3 REQUIRED CONFIG)

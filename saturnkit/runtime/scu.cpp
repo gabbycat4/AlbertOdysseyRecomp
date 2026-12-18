@@ -11,6 +11,7 @@
 // through the ordinary memory functions, so a transfer to a device's
 // registers or from the CD block's data port does what the CPU would.
 #include "saturn.h"
+#include "state.h"
 #include <cstdio>
 #include <cstring>
 
@@ -181,3 +182,5 @@ void scu_write(uint32_t off, uint32_t v, int size) {
     }
     g_regs[off / 4] = v;
 }
+
+void scu_state(StateIO& s) { s.v(g_ist, g_ims, g_t0c, g_t1s, g_t1md, g_regs, g_dma); }

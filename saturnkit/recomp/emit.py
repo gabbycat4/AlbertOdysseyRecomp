@@ -22,6 +22,10 @@ into a C++ function:
   without a call, discover.Program.landings: a longjmp's target), every call
   catches SH2Unwind and goes on at the landing it names; the runtime throws
   it when a return goes to a landing instead of the call's own address.
+* for save states (runtime/state.cpp): a call notes where it returns to (SH2_ENTER, SH2_LEAVE), a loop's safe
+  point where it goes on (SH2_POLL_AT), and every function can be entered at those places: with c.resume set it
+  goes to a call it was in (the next open function is entered from there: sh2_resume) or to the loop.
+  All that a function knows is in the context and the guest's memory, so its place is all there is to restore.
 
 Every multi-statement instruction is its own block, so a `goto` never
 crosses an initialisation.
@@ -279,6 +283,7 @@ class Body:
         self.unknown = []
         self._targets = self._resolve()
         self.land = sorted(set(getattr(prog, "landings", ())) & f.code)
+        self.rets, self.loops = set(), set()            # where it can be entered again: after a call, at a loop
 
     # -- analysis
     def _resolve(self):
@@ -328,7 +333,8 @@ class Body:
         if t not in self.f.code:
             return "{ %s }" % self._tail(t)
         if t <= src:
-            return "SH2_POLL(c); goto L_%08X;" % t
+            self.loops.add(t)
+            return "SH2_POLL_AT(c, %s); goto L_%08X;" % (_h(t), t)
         return "goto L_%08X;" % t
 
     def _tail(self, t):
@@ -384,7 +390,12 @@ class Body:
         if not self.land:
             return call
         cases = " ".join("if (u.pc == %s) goto L_%08X;" % (_h(t), t) for t in self.land)
-        return "try { %s } catch (const SH2Unwind& u) { %s throw; }" % (call, cases)
+        return "try { %s } catch (const SH2Unwind& u) { c.depth = depth; %s throw; }" % (call, cases)
+
+    def _enter(self, ret, call):
+        """A call, noted as open while it runs."""
+        self.rets.add(ret)
+        return "SH2_ENTER(c, %s); %s SH2_LEAVE(c);" % (_h(ret), self._unwind(call))
 
     def labels(self):
         out = set(self.land)
@@ -422,11 +433,11 @@ class Body:
             return s + self._goto(ins.target, a), None
         if op == "bsr":
             return ("c.pr = %s; %sSH2_POLL(c); %s SH2_RET(c, %s);"
-                    % (ret, s, self._unwind(self._call(ins.target)), ret), a + 4)
+                    % (ret, s, self._enter(a + 4, self._call(ins.target)), ret), a + 4)
         if op in ("jsr", "bsrf"):
             x = _r(ins.n) if op == "jsr" else "%s + %s" % (ret, _r(ins.n))
             return ("{ const uint32_t x = %s; c.pr = %s; %sSH2_POLL(c); %s SH2_RET(c, %s); }"
-                    % (x, ret, s, self._unwind(self._dcall(a)), ret), a + 4)
+                    % (x, ret, s, self._enter(a + 4, self._dcall(a)), ret), a + 4)
         if op in ("jmp", "braf"):
             x = _r(ins.n) if op == "jmp" else "%s + %s" % (ret, _r(ins.n))
             return "{ const uint32_t x = %s; %s%s }" % (x, s, self._djump(a)), None
@@ -441,8 +452,13 @@ class Body:
         """The C++ function, as a list of lines."""
         labels = self.labels()
         code = self.f.code
+        labels |= {a + 4 for a, i in self.ops.items() if i.op in ("bsr", "jsr", "bsrf") and a + 4 in code
+                   and a not in self.slots}
         order = sorted(a for a in code if a not in self.slots or a in labels or a == self.f.entry)
         lines = ["void %s(SH2Context& c) {" % fname(self.f.entry)]
+        if self.land:
+            lines.append("    const uint32_t depth = c.depth;")
+        head = len(lines)
         if order and order[0] != self.f.entry:            # code shared from below the entry
             labels.add(self.f.entry)
             lines.append("    goto L_%08X;" % self.f.entry)
@@ -465,5 +481,19 @@ class Body:
                     lines.append("    goto L_%08X;" % succ)
                 else:
                     lines.append("    " + self._tail(succ))
+        if self.rets or self.loops:
+            at = ["    if (SH2_UNLIKELY(c.resume)) switch (c.resume) {"]
+            at += ["    case %s: goto R_%08X;" % (_h(r), r) for r in sorted(self.rets)]
+            at += ["    case %s: c.resume = 0; goto L_%08X;" % (_h(t | 1), t) for t in sorted(self.loops)]
+            lines[head:head] = at + ["    default: sh2_bad_resume(c); return;", "    }"]
+            for r in sorted(self.rets):
+                go = "goto L_%08X;" % r if r in code else self._tail(r)
+                lines.append("R_%08X:" % r)
+                lines.append("    %s SH2_LEAVE(c); SH2_RET(c, %s); %s" % (self._unwind("sh2_resume(c);"), _h(r), go))
+            # the places after calls need their labels
+            have = {x for x in lines if x.startswith("L_")}
+            need = {"L_%08X:" % r: r for r in self.rets if r in code and "L_%08X:" % r not in have}
+            if need:
+                raise AssertionError("no label: " + " ".join(sorted(need)))
         lines.append("}")
         return lines

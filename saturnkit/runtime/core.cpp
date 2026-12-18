@@ -3,11 +3,14 @@
 // active modules (one per address range: the resident programs and the one
 // swapped in).
 #include "sh2.h"
+#include "state.h"
 #include <cstdio>
 #include <cstring>
 
 alignas(64) uint8_t g_wram_l[0x100000 + 8];     // +8: a word read at the last byte stays inside
 alignas(64) uint8_t g_wram_h[0x100000 + 8];
+
+uint32_t g_sh2_open[SH2_OPEN * 2];
 
 // ---- the address map outside the fast paths ------------------------------------------
 // Areas by the top three bits: 0 cached, 1 cache-through (the same 27-bit
@@ -208,4 +211,27 @@ void sh2_hook(SH2Context& c, uint32_t addr) {
             if (g_hooks[i].fn) g_hooks[i].fn(c, addr);
             else c.r[g_hooks[i].reg] = g_hooks[i].v;
         }
+}
+
+// ---- save states --------------------------------------------------------------------------------
+SH2Func sh2_resume_lookup(uint32_t place) {
+    for (const SH2Module* m : g_active) {
+        if (!m || (place & ~1u) - m->base >= m->size) continue;
+        uint32_t lo = 0, hi = m->nresume;
+        while (lo < hi) {
+            uint32_t mid = (lo + hi) / 2;
+            if (m->resume[mid].addr < place) lo = mid + 1; else hi = mid;
+        }
+        if (lo < m->nresume && m->resume[lo].addr == place) return m->resume[lo].fn;
+    }
+    return nullptr;
+}
+
+void modules_state(StateIO& s) {
+    for (auto& a : g_active) {
+        std::string name = a ? a->name : "";
+        s.str(name);
+        if (s.load) a = name.empty() ? nullptr : sh2_module(name.c_str());
+        if (s.load && !name.empty() && !a) s.bad = "a module";
+    }
 }

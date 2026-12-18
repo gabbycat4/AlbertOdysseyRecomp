@@ -114,3 +114,23 @@ Step 12: saturnkit/runtime/comfort.cpp (new) + host.cpp. Share or Ctrl+M opens i
        does not reach the game until pressed again. Font: font8x8_basic (public domain), not the SNES menu's file (its licence is noncommercial).
        TESTED without the user, in a window on a software OpenGL: her session of today, 95 s, menu opened 3 times against never: sound of the whole run and 5 pictures identical.
        Window closed while held: ends normally. NOT TESTED: the real Share button, 240 Hz on the card, how the sound stops and comes back.
+Step 12 RESULT (menu1.log, user, committed 07d0b42): "those menus were awesome", the setting was still there after a restart. The battle at 1776 s was lost (her word), no bug.
+SAVE STATES (the plan's 4b, our own way; user's wish, to find bugs faster)
+Step 13: emit.py: every call notes where it returns to (SH2_ENTER / SH2_LEAVE), every function can be entered again after each of its calls and at each of its loops. state.cpp:
+       a state = the memories, the chips and that list of open calls; loading enters the same functions again, outermost first. Places are the game's addresses, so a state made by
+       one build loads in the next (as long as kVersion and the parts stay the same; change a part = change kVersion).
+       The second processor runs in the opening film AND in battles: saved only while it waits for work; loading boots it again up to that wait, then puts the state back over it.
+       Comfort menu: State 1-5 and "undo" (the game before the last load), Save state, Load state. F5 = save at once. The crystal saves (backup.bin) are not touched by a state.
+       After a load the pad goes to play-DATE-1.txt beside play-DATE-1.state (then -2 ...): replay with --load-state and --input. --save-state VBLANK:FILE,... makes states in a replay.
+       MEASURED: speed the same (90 s of game in 8.5 s, before 8.7); self-test 15517 vectors, 0 failures; run without states byte for byte the old sound and pictures. Loaded and played
+       on against the run that never stopped: town 40 s, three places in one battle up to 55 s: sound and pictures identical; also map to battle, dungeon. A state is 4.7 MB.
+       NOT TESTED: a clang build, her card, loading a state in her window.
+       Made from her recording of Dec 18: state 1 = dungeon before the first battle (1585 s), state 2 = just before the lost battle (1773 s).
+Step 13 RESULT (state1.log, user, 1907 s by the game's clock, two battles): "the save state seemed to work great"; loaded state 1, saved with F5 in the dungeon. WRONG 0, sound 0 times empty.
+Step 14: THE DUNGEON DOOR (Shakingdoorsavestate.mp4, her F5 beside the door and the walk after it replayed): 8 trembles of 2 pixels in 4 seconds of walking.
+       1. Ours: VDP1 changed frames up to 0.1 ms after VBlank-OUT, so the game's next list won or lost a race against it by chance. Now it changes as soon as the interrupt's handler is done
+          (video_interrupts_taken). The course of the 32 minute session is the same to the millisecond (overlays, saves).
+       2. The game hands over its list about 2 ms after VBlank-IN, near VBlank-OUT: in Chestoria just before the change (sprites one step AHEAD of the ground), in this dungeon just after
+          (IN STEP), in some rooms it changes from field to field. Step 9's "always one behind" was right only for the first. Now every frame knows (SpriteFrame::early) and glide.cpp shows
+          the list that belongs to the ground's step; where that step was never drawn, the middle of the two.
+       MEASURED on her recordings, trembles before -> after: this door 8 -> 0, Inn door 0 -> 0, the start of the game 5 -> 1, another dungeon room 0 -> 0.

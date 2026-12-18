@@ -14,6 +14,7 @@ uint32_t vdp1_reg_read(uint32_t off, int size);      // 0x05D00000 + off
 void vdp1_reg_write(uint32_t off, uint32_t v, int size);
 uint32_t vdp1_fb_read(uint32_t off, int size);       // the draw framebuffer, 0x05C80000 + off
 void vdp1_fb_write(uint32_t off, uint32_t v, int size);
+void vdp1_vblank_in();                               // where the list starts now (SpriteFrame::early)
 void vdp1_vblank_out();                              // erase, frame change, the draw PTMR 2 asks for
 void vdp1_tick(uint64_t now);                        // the end of a draw
 const uint16_t* vdp1_display();                      // the framebuffer VDP2 shows: 512x256, 16 bits
@@ -35,7 +36,9 @@ struct SpriteFrame {
     std::vector<Sprite1> s;
     std::vector<uint16_t> px;
     const char* why = nullptr;                      // why they cannot be shown one by one
-    void clear() { s.clear(); px.clear(); why = nullptr; }
+    bool early = false;                             // the game handed this list over in the VBlank just before the frame
+                                                    // change that drew it: one step ahead of VDP2's scroll
+    void clear() { s.clear(); px.clear(); why = nullptr; early = false; }
 };
 void vdp1_record_sprites(bool on);
 const SpriteFrame& vdp1_sprites();

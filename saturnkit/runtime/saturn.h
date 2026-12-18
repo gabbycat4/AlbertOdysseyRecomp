@@ -38,6 +38,8 @@ struct SaturnConfig {
     std::string record_input;       // a file: the host's pad, written as an --input script
     std::string dump;               // N,... : the video memories to out/dump-N.bin at VBlank-IN N
     std::string shots;              // N,... : the picture to out/shot-N.png at VBlank-IN N
+    std::string load_state;         // a save state (state.cpp) to go on from
+    std::string save_state;         // VBLANK:FILE,... : states saved on the way
     bool headless = false;          // no window
     bool fullscreen = false;
     int scale = 3;                  // the window: 320x240 times this
@@ -127,6 +129,7 @@ void onchip_reset(int cpu);
 
 // ---- video (video.cpp; vdp1.cpp, vdp2.cpp, host.cpp through video.h) --------------------------
 void video_init();
+void video_interrupts_taken();        // the CPU has been offered what video_tick raised
 void video_tick(uint64_t now);        // raster timing: VBlank in/out, lines, VDP1 frames
 uint64_t video_next_line(uint64_t now);   // the time the next raster line starts
 uint32_t video_read(uint32_t a, int size);    // VDP1, VDP2, SCSP (canonical addresses)

@@ -15,6 +15,10 @@ static void fail(SH2Context& c, const char* what, uint32_t a) {
 // budget of safe points (loop back-edges, calls) is stuck.
 void sh2_poll(SH2Context& c) { fail(c, "safe-point budget spent; pr", c.pr); }
 
+void sh2_poll_at(SH2Context& c, uint32_t) { sh2_poll(c); }
+void sh2_resume(SH2Context& c) { fail(c, "no states here; resume", c.resume); }
+void sh2_bad_resume(SH2Context& c) { sh2_resume(c); }
+
 void sh2_sleep(SH2Context& c, uint32_t pc) { fail(c, "sleep at", pc); }
 void sh2_trapa(SH2Context& c, uint32_t imm, uint32_t pc) { (void)imm; fail(c, "trapa at", pc); }
 void sh2_bad_return(SH2Context& c, uint32_t expected) {

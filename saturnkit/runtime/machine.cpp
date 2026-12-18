@@ -29,6 +29,7 @@
 // entry on a fresh host stack: the old program's C++ frames do not pile up
 // under the new one.
 #include "saturn.h"
+#include "state.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstdarg>
@@ -201,6 +202,15 @@ static std::condition_variable g_cv;
 static int g_turn;                  // 0 the master runs, 1 the slave
 static bool g_slave_on, g_slave_idle = true, g_slave_reset, g_slave_thread;
 static int g_slave_polls;
+// where the slave waits for work the first time after its boot: a state is saved only while it waits there
+// (so loading can boot it, and it is at that place again)
+struct SlaveWait { bool known; uint32_t depth, r15; uint32_t open[16]; };
+static SlaveWait g_slave_wait;
+static SlaveWait slave_place() {
+    SlaveWait w{true, g_slave.depth - SH2_OPEN, g_slave.r[15], {}};
+    for (uint32_t i = 0; i < 16 && i < w.depth; ++i) w.open[i] = g_sh2_open[SH2_OPEN + i];
+    return w;
+}
 
 static void give(int to) {          // hand the CPU over and wait until it comes back
     std::unique_lock<std::mutex> lk(g_mu);
@@ -240,6 +250,8 @@ static void slave_main() {
             s.imask = 15;
             s.r[15] = 0x06001000u;
             s.budget = kBudget;
+            s.depth = SH2_OPEN;
+            g_slave_wait.known = false;
             uint32_t entry = ld32(0x06000250u);
             sat_trace("slave boots at %08X", entry);
             g_slave_idle = false;
@@ -274,6 +286,7 @@ void slave_off() {
 void slave_idle_check(uint32_t ftcsr) {
     if (g_cpu->cpu != 1 || (ftcsr & 0x80)) return;
     g_slave_idle = true;
+    if (!g_slave_wait.known) g_slave_wait = slave_place();
     to_master();
 }
 
@@ -304,13 +317,16 @@ static bool advance(SH2Context& c, uint64_t until) {
     if (scu_mask() >> IRQ_HBLANK_IN & 1) {
         g_vtime = until;
         master_poll_devices();
-        return scu_deliver(c);
+        const bool taken = scu_deliver(c);
+        video_interrupts_taken();
+        return taken;
     }
     bool any = false;
     while (g_vtime < until) {
         g_vtime = std::min(until, video_next_line(g_vtime));
         master_poll_devices();
         any |= scu_deliver(c);
+        video_interrupts_taken();
     }
     return any;
 }
@@ -325,9 +341,53 @@ void sh2_poll(SH2Context& c) {
     advance(c, g_vtime + kBudget * kNsPerSafePoint);
 }
 
+// ... at a loop, which goes on at `at`: the only places a state is saved or loaded
+void sh2_poll_at(SH2Context& c, uint32_t at) {
+    c.budget = kBudget;
+    if (c.cpu == 1) {
+        if (++g_slave_polls >= kSlaveSlice) to_master();
+        return;
+    }
+    g_poll_ring[g_poll_pos++ % 4096] = __builtin_return_address(0);
+    advance(c, g_vtime + kBudget * kNsPerSafePoint);
+    if (state_wanted()) state_at(c, at);
+}
+
+bool state_slave_waits() {
+    if (!g_slave_on) return true;
+    if (!g_slave_idle || !g_slave_wait.known) return false;
+    const SlaveWait now = slave_place(), &w = g_slave_wait;
+    return now.depth <= 16 && now.depth == w.depth && now.r15 == w.r15 && !std::memcmp(now.open, w.open, sizeof w.open);
+}
+
+// Loading, the memory already in place: boot the slave if it ran, up to where it waits. True: the state must be put
+// back once more over what its boot did.
+static bool g_want_slave;
+bool state_slave_boot() {
+    if (!g_want_slave) return false;
+    slave_on();
+    for (int i = 0; i < 10000 && !g_slave_idle; ++i) to_slave();
+    if (!g_slave_idle) sat_fatal("state: the slave does not come to its wait");
+    return true;
+}
+
 static int g_irq_active = -1;
 
 int sat_interrupt_active() { return g_irq_active; }
+int state_interrupt() { return g_irq_active; }
+
+void machine_state(StateIO& s) {
+    SH2Context& c = g_master;
+    s.v(g_vtime, c.r, c.t, c.s, c.q, c.m, c.imask, c.gbr, c.vbr, c.mach, c.macl, c.pr, c.pc, c.budget, c.depth);
+    if (s.load && c.depth > SH2_OPEN) { s.bad = "the open calls"; return; }
+    for (uint32_t i = 0; i < c.depth; ++i) s.v(g_sh2_open[i]);
+    bool on = g_slave_on;
+    s.v(on);
+    if (s.load) g_want_slave = on;
+    if (!on) return;
+    SH2Context& k = g_slave;                     // its open calls are the ones its boot makes
+    s.v(k.r, k.t, k.s, k.q, k.m, k.imask, k.gbr, k.vbr, k.mach, k.macl, k.pr, k.pc, k.budget, g_slave_polls);
+}
 
 void sat_interrupt(SH2Context& c, uint32_t vec, uint32_t level) {
     ++g_ints[vec & 0x7F];
@@ -434,8 +494,15 @@ int saturn_main(const SaturnConfig& cfg) {
             sat_note("boot: IP.BIN's initial program (%s) from %08X", ip->name, entry);
         }
     }
+    bool from_state = false;
     for (;;) {
         try {
+            if (from_state) {
+                from_state = false;
+                state_apply();
+                sat_fatal("the program returned (after a state)");
+            }
+            g_master.depth = 0;
             SH2Func f = sh2_lookup(entry);
             if (!f) sat_fatal("no function at %08X", entry);
             f(g_master);
@@ -444,6 +511,8 @@ int saturn_main(const SaturnConfig& cfg) {
         } catch (ProgramStart& s) {
             entry = s.addr;
             if (cfg.stop_starts && g_starts >= cfg.stop_starts) { g_stop_why = "program-start limit"; break; }
+        } catch (StateLoad&) {
+            from_state = true;
         } catch (RunStop&) {
             break;
         }

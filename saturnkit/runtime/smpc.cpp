@@ -18,6 +18,7 @@
 // the same bits INTBACK reports in its two bytes (byte 1: 01 then 10, byte 2:
 // 00 then 11), and the order MAME's Saturn driver reads them in.
 #include "saturn.h"
+#include "state.h"
 #include "video.h"
 #include <cstdio>
 #include <ctime>
@@ -239,4 +240,26 @@ void smpc_tick() {
         g_irq = false;
         scu_raise(IRQ_SMPC);
     }
+}
+
+void smpc_state(StateIO& s) { s.v(g_ireg, g_oreg, g_sr, g_sf, g_port, g_smem, g_irq, g_peri_pending); }
+
+// The pad's recording goes on in a file of its own, RECORD-N.txt, beside a copy of the state, RECORD-N.state: --load
+// the one and --input @ the other play it again.
+void smpc_state_loaded(const std::string& path) {
+    g_host_vblank = ~0ull;
+    g_host_pressed = 0;
+    g_script_pressed = 0;
+    for (g_script_pos = 0; g_script_pos < g_script.size() && g_script[g_script_pos].first <= sat_vblanks(); ++g_script_pos)
+        g_script_pressed = g_script[g_script_pos].second;
+    if (g_cfg.record_input.empty()) return;
+    static const std::string first = g_cfg.record_input.substr(0, g_cfg.record_input.rfind('.'));
+    static int n;
+    if (g_record) std::fclose(g_record);
+    g_record = nullptr;
+    const std::string name = first + "-" + std::to_string(++n);
+    g_cfg.record_input = name + ".txt";
+    std::ifstream in(path, std::ios::binary);
+    std::ofstream(name + ".state", std::ios::binary) << in.rdbuf();
+    sat_note("the pad is recorded to %s.txt from here", name.c_str());
 }

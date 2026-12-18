@@ -11,6 +11,7 @@
 // latch the count in FICR. The DMAC transfers at once when enabled in
 // auto-request mode.
 #include "saturn.h"
+#include "state.h"
 
 struct OnChip {
     uint8_t regs[0x200];
@@ -139,3 +140,5 @@ void onchip_write(SH2Context& c, uint32_t a, uint32_t v, int size) {
     else if (off >= 0x19C && off < 0x1A0) dma(o, 1);
     else if (off >= 0x1B0 && off < 0x1B4) { dma(o, 0); dma(o, 1); }
 }
+
+void onchip_state(StateIO& s) { for (auto& o : g_oc) s.v(o.regs, o.frc_t0, o.frc0); }

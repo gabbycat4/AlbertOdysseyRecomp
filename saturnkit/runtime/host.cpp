@@ -17,6 +17,7 @@
 // The Share button (SDL's "back") or Ctrl+M opens the comfort menu (comfort.cpp) and holds the game: its thread
 // waits in host_submit, and the time held is added to every picture's after that. The game's own time does not
 // notice: a recorded pad replays the same.
+// F5 saves a state into the slot chosen in the menu.
 // F7 switches the soft camera, F8 steps through the still softening.
 // F9 switches between the graphics card's picture (gpu.cpp) and the processor's.
 // F10 switches the motion between the game's steps (glide.cpp).
@@ -33,6 +34,7 @@
 #include "video.h"
 #include "vdp2_gpu.h"
 #include "comfort.h"
+#include "state.h"
 #include <SDL3/SDL.h>
 #include <GL/glcorearb.h>
 #include <algorithm>
@@ -296,6 +298,7 @@ static void events() {
             if (e.key.repeat) break;
             if (e.key.scancode == SDL_SCANCODE_M && (e.key.mod & SDL_KMOD_CTRL)) menu_key = true;
             if (e.key.scancode == SDL_SCANCODE_ESCAPE && comfort_is_open()) menu_key = true;
+            if (e.key.scancode == SDL_SCANCODE_F5 && !comfort_is_open()) comfort_quick_save();
             if (e.key.scancode == SDL_SCANCODE_F12) save_shot();
             if (e.key.scancode == SDL_SCANCODE_F9) {
                 g_gpu_on = !g_gpu_on;
@@ -355,25 +358,37 @@ static void show(const FieldPacket& p, bool card) {
     g_scale = std::clamp(std::max((sh + f.h - 1) / f.h, (sw + f.w - 1) / f.w), 1, 8);
 }
 
-// the menu's panel, over the middle of the picture just put into the window
+// over the picture just put into the window: the menu's panel in the middle, a line at the bottom
+struct Over { GLuint tex = 0, fbo = 0; int w = 0, h = 0; uint32_t drawn = 0; };
+static void show_over(Over& o, const uint32_t* px, int w, int h, uint32_t version, bool middle) {
+    if (o.w != w || o.h != h) {
+        if (o.tex) glDeleteTextures(1, &o.tex);
+        else glCreateFramebuffers(1, &o.fbo);
+        glCreateTextures(GL_TEXTURE_2D, 1, &o.tex);
+        glTextureStorage2D(o.tex, 1, GL_RGBA8, w, h);
+        glNamedFramebufferTexture(o.fbo, GL_COLOR_ATTACHMENT0, o.tex, 0);
+        o.w = w; o.h = h; o.drawn = version - 1;
+    }
+    if (o.drawn != version) glTextureSubImage2D(o.tex, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, px);
+    o.drawn = version;
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
+    const int sh = std::min(wh, ww * 3 / 4), k = std::max(1, sh * 3 / 1000);     // whole sizes: even letters
+    const int x = (ww - w * k) / 2, y = middle ? (wh - h * k) / 2 : (wh - sh) / 2 + sh / 16;
+    glBlitNamedFramebuffer(o.fbo, 0, 0, 0, w, h, x, y + h * k, x + w * k, y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
 static void show_panel() {
-    static GLuint tex, fbo;
-    static uint32_t drawn;
-    int w, h, ww = 0, wh = 0;
+    static Over o;
+    int w, h;
     uint32_t version;
     const uint32_t* px = comfort_panel(&w, &h, &version);
-    if (!tex) {
-        glCreateTextures(GL_TEXTURE_2D, 1, &tex);
-        glTextureStorage2D(tex, 1, GL_RGBA8, w, h);
-        glCreateFramebuffers(1, &fbo);
-        glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, tex, 0);
-    }
-    if (drawn != version) glTextureSubImage2D(tex, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, px);
-    drawn = version;
-    SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
-    const int sw = std::min(ww, wh * 4 / 3), k = std::max(1, sw * 7 / 10 / w);   // whole sizes: even letters
-    const int x = (ww - w * k) / 2, y = (wh - h * k) / 2;
-    glBlitNamedFramebuffer(fbo, 0, 0, 0, w, h, x, y + h * k, x + w * k, y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    show_over(o, px, w, h, version, true);
+}
+static void show_note() {
+    static Over o;
+    int w, h;
+    uint32_t version;
+    if (const uint32_t* px = comfort_note(SDL_GetTicks(), &w, &h, &version)) show_over(o, px, w, h, version, false);
 }
 
 void host_loop() {
@@ -418,6 +433,7 @@ void host_loop() {
         if (cur_card) gpu_draw(*cur, (float)(k + 1) / (float)g_per_field);
         show(*cur, cur_card);
         if (comfort_is_open()) show_panel();
+        else show_note();
         Clock::time_point due = cur->due + g_held + field * k / g_per_field, t = Clock::now();
         if (due > t) SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(due - t).count());
         SDL_GL_SwapWindow(g_win);
@@ -459,6 +475,9 @@ void host_submit(const Frame& f, uint64_t now) {
         SDL_DelayPrecise((Uint64)std::chrono::duration_cast<std::chrono::nanoseconds>(until - here).count());
     }
 }
+
+// A state was loaded (the game's thread): the next field is due as if the time had not jumped
+void host_time_moved(uint64_t from, uint64_t to) { g_base += std::chrono::nanoseconds((int64_t)(from - to)); }
 
 // ---- PNG, with stored (uncompressed) deflate blocks ---------------------------------------------
 static uint32_t crc32(const uint8_t* p, size_t n, uint32_t c = 0xFFFFFFFFu) {

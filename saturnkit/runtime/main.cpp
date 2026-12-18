@@ -5,6 +5,7 @@
 //            [--vblanks N] [--starts N] [--trace] [--realtime] [--input VBLANK:BUTTONS,...|@FILE]
 //            [--record-input FILE] [--shot N,...] [--dump N,...] [--peek ADDR[:WORDS],...] [--watch LO:HI]
 //            [--watch-vblanks FROM:TO] [--wav FILE] [--interp] [--hook ADDR:rN=VALUE ...]
+//            [--load-state FILE] [--save-state VBLANK:FILE,...]
 //
 // --vblanks and --starts end the run after that many VBlanks or program
 // starts; the log of the hardware touched goes to DIR/hw-log.txt. --shot
@@ -53,6 +54,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--record-input") && more) cfg.record_input = argv[++i];
         else if (!std::strcmp(a, "--dump") && more) cfg.dump = argv[++i];
         else if (!std::strcmp(a, "--shot") && more) cfg.shots = argv[++i];
+        else if (!std::strcmp(a, "--load-state") && more) cfg.load_state = argv[++i];
+        else if (!std::strcmp(a, "--save-state") && more) cfg.save_state = argv[++i];
         else if (!std::strcmp(a, "--headless")) cfg.headless = true;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
         else if (!std::strcmp(a, "--scale") && more) cfg.scale = std::atoi(argv[++i]);
@@ -70,7 +73,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "usage: saturn --cue GAME.cue [--out DIR] [--headless] [--fullscreen] [--scale N]\n"
                                  "             [--vblanks N] [--starts N] [--trace] [--realtime] [--input VBLANK:BUTTONS,...|@FILE]\n"
                                  "             [--record-input FILE] [--shot N,...] [--dump N,...] [--peek ADDR[:WORDS],...] [--watch LO:HI]\n"
-                                 "             [--wav FILE] [--hook ADDR:rN=VALUE ...]\n");
+                                 "             [--wav FILE] [--hook ADDR:rN=VALUE ...]\n"
+                                 "             [--load-state FILE] [--save-state VBLANK:FILE,...]\n");
             return 2;
         }
     }

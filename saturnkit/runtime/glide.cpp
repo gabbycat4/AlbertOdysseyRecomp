@@ -272,6 +272,8 @@ static void forget() {
     g_cloud_x = g_cloud_y = Axis{};
 }
 
+void glide_forget() { forget(); }
+
 static void match(const SpriteFrame& f, bool ground, double camx, double camy, int P, int sw, int sh) {
     auto part = [](double v) { return std::fabs(v - std::round(v)) > 0.01; };
     const bool px = ground && part(camx), py = ground && part(camy);
@@ -336,6 +338,27 @@ static void match(const SpriteFrame& f, bool ground, double camx, double camy, i
     g_things = std::move(now);
 }
 
+// b's sprites, each half way back to where a had it
+static void middle(const SpriteFrame& a, const SpriteFrame& b, SpriteFrame& out) {
+    out = b;
+    std::vector<bool> used(a.s.size(), false);
+    for (Sprite1& s : out.s) {
+        int best = (int)kCut + 1;
+        size_t at = 0;
+        for (size_t k = 0; k < a.s.size(); ++k) {
+            const Sprite1& o = a.s[k];
+            if (used[k] || o.colr != s.colr || o.pmod != s.pmod || std::abs(o.w - s.w) > 4 || std::abs(o.h - s.h) > 4) continue;
+            const int d = std::max(std::abs(o.x - s.x), std::abs(o.y - s.y));
+            if (d < best) { best = d; at = k; }
+        }
+        if (best > (int)kCut) continue;
+        used[at] = true;
+        const Sprite1& o = a.s[at];
+        s.x = (s.x + o.x) >> 1;
+        s.y = ((s.y + s.h + o.y + o.h) >> 1) - s.h;
+    }
+}
+
 void glide_field(FieldPacket& p, const SpriteFrame& sprites, uint64_t changes) {
     ++g_fieldno;
     if (changes != g_changes) {
@@ -376,12 +399,17 @@ void glide_field(FieldPacket& p, const SpriteFrame& sprites, uint64_t changes) {
     const GChr& g = p.check.setups[0].chr[0];
     bool ground = g.on && !g.lined && !g.bitmap;
     const Layer& cam = g_layer[0];
-    // In the towns VDP1's picture is one field ahead of the ground: at every start and stop a door (a sprite)
-    // leaves its wall for a field. There the sprites of the field before go with this field's ground.
-    static bool late;
-    const bool hold = ground && g_gap == 1 && !g_held.s.empty();
-    if (hold != late) { late = hold; g_things.clear(); }
-    const SpriteFrame& seen = hold ? g_held : sprites;
+    // Which of the game's steps VDP1's picture shows: where its list came just before the frame change, the one after
+    // the ground's (Chestoria), else the ground's own (a dungeon with more to do); in some rooms it changes from field
+    // to field. A door (a sprite) would leave its wall by a step each time. Shown is the list of the ground's step: this
+    // field's, or the one of the field before; where that step was never drawn, the middle between the two.
+    static bool towns;
+    const bool by_step = ground && g_gap == 1;
+    if (by_step != towns) { towns = by_step; if (sprites.early) g_things.clear(); }
+    const bool before = by_step && sprites.early && !g_held.s.empty();
+    static SpriteFrame between;
+    if (before && !g_held.early) middle(g_held, sprites, between);
+    const SpriteFrame& seen = !before ? sprites : g_held.early ? g_held : between;
     match(seen, ground, ground ? cam.mx : 0, ground ? cam.my : 0, P, p.check.w, p.check.h);
     const bool tilted = g.on && g.lined && cam.valid;
     {   // how fast the ground goes by on the screen; on the map, where Pike stands

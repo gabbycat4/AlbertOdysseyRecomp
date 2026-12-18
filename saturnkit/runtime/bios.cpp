@@ -19,6 +19,7 @@
 // The backup memory (BUP, through 0x06000354/0x06000358) is kept in a file,
 // out/backup.bin; see the BUP section for what is and is not implemented.
 #include "saturn.h"
+#include "state.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -393,3 +394,5 @@ static bool bup_call(SH2Context& c, uint32_t k) {
     }
     sat_fatal("BUP function %u not implemented", k);
 }
+
+void bios_state(StateIO& s) { s.v(g_uint, g_uipr, g_sem); }

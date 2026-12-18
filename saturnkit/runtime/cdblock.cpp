@@ -16,6 +16,7 @@
 // SBL's CDC library; where the documents leave a value open, the choice is
 // noted here.
 #include "saturn.h"
+#include "state.h"
 #include <cstring>
 #include <deque>
 #include <string>
@@ -595,4 +596,17 @@ void cd_write(uint32_t off, uint32_t v, int size) {
     case 0x90024: g_cr[3] = (uint16_t)v; command(); return;
     }
     sat_fatal("CD block write %05X = %X (%d bytes)", off, v, size);
+}
+
+void cd_state(StateIO& s) {
+    s.v(g_block, g_filter, g_cddev, g_lastbuf, g_hirq, g_hmask, g_cr, g_out, g_cmd_busy, g_next_peri, g_status, g_fad, g_play_end,
+        g_play_start, g_repeat, g_repeat_left, g_repeats_done, g_cmd_start, g_cmd_end, g_audio_play, g_play_t0, g_play_done,
+        g_seek_end, g_no_sector_yet, g_getlen, g_xfer, g_xpos, g_xdelete, g_xpart, g_xcount, g_calcsize);
+    s.seq(g_free);
+    for (auto& p : g_part) s.seq(p);
+    s.seq(g_cdda); s.seq(g_words); s.seq(g_xblocks);
+    uint32_t n = (uint32_t)g_dir.size();
+    s.v(n);
+    if (s.load) g_dir.assign(s.bad || n > 65536 ? 0 : n, FsFile{});
+    for (auto& f : g_dir) { s.v(f.fad, f.size, f.attr, f.fn); s.str(f.name); }
 }

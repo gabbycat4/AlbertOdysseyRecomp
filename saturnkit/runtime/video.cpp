@@ -15,6 +15,7 @@
 // change from that line on (a raster effect); the registers as line 0
 // began are kept for the lines before it.
 #include "saturn.h"
+#include "state.h"
 #include "video.h"
 #include <algorithm>
 #include <cstdio>
@@ -69,6 +70,8 @@ static void dump(const char* prefix, uint64_t n) {
 
 static void vblank_in(uint64_t now) {
     ++g_vblanks;
+    state_vblank(g_vblanks);
+    vdp1_vblank_in();
     std::string n = std::to_string(g_vblanks);
     if (listed(g_cfg.dump, n)) dump("", g_vblanks);
     bool shot = listed(g_cfg.shots, n);
@@ -98,9 +101,16 @@ uint64_t video_next_line(uint64_t now) {
 // VDP1 takes the VBlank's end at the next HBlank (Mednafen's SetHBVB), while
 // the SCU raises VBlank-OUT at once: a VBlank-OUT handler that asks for a
 // frame change (FBCR) right away gets it in the same blanking. Here the
-// change waits for a line entered by a later call than the one that raised
-// the interrupt, so that the CPU has been offered the interrupt first.
+// change waits until the CPU has been offered the interrupt and its handler
+// is done (video_interrupts_taken), or for the next line inside the handler,
+// but not for what the program does after it: a program that hands over its
+// next list right then would win or lose that race by chance from field to
+// field, and its sprites tremble against the ground.
 static bool g_vdp1_vbout;
+
+void video_interrupts_taken() {
+    if (g_vdp1_vbout) { g_vdp1_vbout = false; vdp1_vblank_out(); }
+}
 
 void video_tick(uint64_t now) {
     uint64_t target = now / (kFrameNs / kLines);
@@ -164,4 +174,9 @@ void video_write(uint32_t a, uint32_t v, int size) {
     mem_wr(g_vdp2_regs, a & 0x1FF, v, size);
     if (sat_interrupt_active() == 0x40 + IRQ_HBLANK_IN && g_raster.size() < 65536)
         g_raster.push_back({(int)(g_line_abs % kLines), (uint16_t)(a & 0x1FF), (uint8_t)size, v});
+}
+
+void video_state(StateIO& s) {
+    s.v(g_vdp2_vram, g_vdp2_cram, g_vdp2_regs, g_line_abs, g_vblanks, g_field_regs, g_vdp1_vbout);
+    s.seq(g_raster);
 }

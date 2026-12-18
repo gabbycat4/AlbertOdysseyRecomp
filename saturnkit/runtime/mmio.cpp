@@ -15,6 +15,7 @@
 //     area R|W  NAME  LO  HI  COUNT
 //     call TARGET FROM COUNT
 #include "saturn.h"
+#include "state.h"
 #include <cstdio>
 #include <map>
 #include <tuple>
@@ -142,3 +143,5 @@ void sh2_mmio_write(uint32_t a, uint32_t v, int size) {
     if (video_owns(a)) { video_write(a, v, size); return; }
     sat_fatal("%d-byte write of %08X to %08X: nothing there", size, v, a);
 }
+
+void mmio_state(StateIO& s) { s.v(g_cache); }

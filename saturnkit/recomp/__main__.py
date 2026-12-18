@@ -122,6 +122,7 @@ class Module:
         self.prog = discover.Program(self.img, [base] + list(seeds))
         self.entries = sorted(self.prog.funcs)
         self.files, self.sites, self.unknown = [], {}, []
+        self.resume = {}                                 # place (a loop's with bit 0 set) -> a function to enter there
         self.n_ins = self.n_calls = 0
 
     def generate(self, out, per_file, comments, log):
@@ -146,6 +147,8 @@ class Module:
             fn = prog.funcs[e]
             body = E.Body(prog, fn, entries, volatile, comments, self.hooks & set(fn.code))
             buf.append("\n".join(body.emit()))
+            for r in body.rets | {t | 1 for t in body.loops}:
+                self.resume.setdefault(r, e)             # code shared by several functions goes on the same in each
             for k, v in body.sites.items():
                 self.sites[k] = self.sites.get(k, 0) + v
             self.unknown += [(t, e) for t in body.unknown]
@@ -167,12 +170,16 @@ class Module:
             for e in self.entries:
                 f.write("    {0x%08Xu, %s},\n" % (e, E.fname(e)))
             f.write("};\n\n")
+            f.write("static const SH2FuncEntry resume[] = {\n")
+            for r in sorted(self.resume):
+                f.write("    {0x%08Xu, %s},\n" % (r, E.fname(self.resume[r])))
+            f.write("    {0xFFFFFFFFu, nullptr}\n};\n\n")
             land = sorted(prog.landings)
             if land:
                 f.write("static const uint32_t landings[] = {%s};\n\n" % ", ".join("0x%08Xu" % t for t in land))
-            f.write('extern const SH2Module module = {"%s", 0x%08Xu, %du, 0x%08Xu, funcs, %d, %s, %s, %d};\n'
+            f.write('extern const SH2Module module = {"%s", 0x%08Xu, %du, 0x%08Xu, funcs, %d, %s, %s, %d, resume, %d};\n'
                     % (self.name, self.base, len(self.data), self.crc, len(self.entries),
-                       "SH2_MODULE_OVERLAY" if self.overlay else "0", "landings" if land else "nullptr", len(land)))
+                       "SH2_MODULE_OVERLAY" if self.overlay else "0", "landings" if land else "nullptr", len(land), len(self.resume)))
             f.write("\n}  // namespace %s\n" % self.ns)
         self.files.append(self.ns + "_table.cpp")
 

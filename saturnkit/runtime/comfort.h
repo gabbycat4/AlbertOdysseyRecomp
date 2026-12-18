@@ -9,4 +9,6 @@ void comfort_open();
 void comfort_close();
 void comfort_sync();                             // a switch was changed by its F-key: show what is true
 bool comfort_nav(uint16_t pad, uint64_t ms);     // the pad as it is held (smpc.cpp's bits); true: a setting was changed
+const uint32_t* comfort_note(uint64_t ms, int* w, int* h, uint32_t* version);   // a line for a while; nullptr: none
+void comfort_quick_save();                       // F5: a state into the slot chosen in the menu
 const uint32_t* comfort_panel(int* w, int* h, uint32_t* version);   // 0xAARRGGBB, opaque; version: goes up when redrawn

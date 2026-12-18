@@ -33,6 +33,7 @@
 // 1 and erases in the next field when FCT is 0. The erase writes EWDR over EWLR-EWRR. The CPU sees
 // the framebuffer being drawn.
 #include "saturn.h"
+#include "state.h"
 #include "video.h"
 #include <algorithm>
 #include <array>
@@ -719,6 +720,9 @@ static void erase(int which) {
         for (int x = x0; x < x1 && x < 512; ++x) g_fb[which][y * 512 + x] = g_reg[EWDR];
 }
 
+static uint8_t g_head[32];                      // the list's first command as the VBlank began
+void vdp1_vblank_in() { std::copy(g_vdp1_vram, g_vdp1_vram + 32, g_head); }
+
 void vdp1_vblank_out() {
     // the field that has just been shown erased the framebuffer shown, if it had to
     if (g_erase_field) { erase(g_draw_fb ^ 1); g_erase_field = false; }
@@ -729,6 +733,7 @@ void vdp1_vblank_out() {
         g_draw_fb ^= 1;
         std::swap(g_spr_shown, g_spr_cur);
         g_spr_cur.clear();
+        g_spr_cur.early = !std::equal(g_head, g_head + 32, g_vdp1_vram);
         ++g_frame_changes;
         if (g_cfg.interp) {
             g_rec_prev = std::move(g_rec_last);
@@ -795,4 +800,14 @@ void vdp1_dump(FILE* f) {
     std::fwrite(g_vdp1_vram, 1, sizeof g_vdp1_vram, f);
     for (uint16_t p : g_fb[g_draw_fb]) { uint8_t b[2] = {(uint8_t)(p >> 8), (uint8_t)p}; std::fwrite(b, 1, 2, f); }
     for (uint16_t r : g_reg) { uint8_t b[2] = {(uint8_t)(r >> 8), (uint8_t)r}; std::fwrite(b, 1, 2, f); }
+}
+
+// The sprites one by one are not kept: a field or two is shown plainly until VDP1's next frame change.
+void vdp1_state(StateIO& s) {
+    s.v(g_vdp1_vram, g_fb, g_draw_fb, g_reg, g_change_pending, g_erase_pending, g_erase_field, g_drawing, g_draw_end, g_frame_changes,
+        g_draws, g_sys_x, g_sys_y, g_ux0, g_uy0, g_ux1, g_uy1, g_local_x, g_local_y);
+    if (s.load) {
+        g_spr_shown.clear(); g_spr_cur.clear();
+        g_spr_shown.why = g_spr_cur.why = "a state was loaded";
+    }
 }
